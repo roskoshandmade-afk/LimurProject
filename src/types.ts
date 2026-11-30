@@ -51,6 +51,14 @@ export type ExpenseCategory =
   | 'Бензин и логистика'
   | 'Прочие расходы';
 
+export type StudioExpenseCategory =
+  | 'Зарплаты (ЗП)'
+  | 'Налоги и пороги'
+  | 'Аренда и офис'
+  | 'Сервисы и ПО'
+  | 'Маркетинг'
+  | 'Прочие расходы студии';
+
 export type CostRoleGroup =
   | 'Дизайнер'
   | 'Визуализатор'
@@ -80,6 +88,9 @@ export interface ProjectCostLine {
   payMode: CostLinePayMode; // 'piecework' | 'salary' | 'overhead'
   budgetAmount: number; // Used for piecework & overhead; auto-derived for salary
   paidAmount: number; // Already paid ₽
+  paidDate?: string; // YYYY-MM-DD — дата фактической выплаты по строке
+  payableNowAmount?: number; // К оплате на текущем этапе / текущей дате (undefined = авто по % оплаты КП)
+  plannedPeriodLabel?: string; // Срок/период плана работы (напр. «1,5 мес.», «Этап 2»)
   // Salaried staff allocation fields (when payMode === 'salary')
   monthlySalary?: number;
   salaryUnit?: SalaryAllocationUnit; // 'sqm' (м²) or 'days' (дни)
@@ -174,9 +185,19 @@ export interface DirectExpense {
   comment: string;
 }
 
+export interface StudioExpense {
+  id: string;
+  date: string; // YYYY-MM-DD
+  category: StudioExpenseCategory;
+  title: string;
+  amount: number;
+  comment?: string;
+}
+
 export interface StudioSettings {
   defaultFotLimitPercent: number;
   studioName: string;
+  initialCashBalance?: number;
 }
 
 export interface AppData {
@@ -186,7 +207,54 @@ export interface AppData {
   projects: Project[];
   worklogs: WorklogEntry[];
   expenses: DirectExpense[];
+  studioExpenses: StudioExpense[];
   commercialProposals: CommercialProposal[];
+}
+
+export type CashLedgerSourceType =
+  | 'client_payment'
+  | 'project_cost_line'
+  | 'direct_expense'
+  | 'worklog_piecework'
+  | 'studio_expense';
+
+export interface CashLedgerEntry {
+  id: string;
+  date: string; // YYYY-MM-DD or '' if undated
+  isDateEstimated?: boolean;
+  direction: 'debit' | 'credit';
+  sourceType: CashLedgerSourceType;
+  category: string;
+  title: string;
+  subtitle?: string;
+  projectId?: string;
+  amount: number;
+}
+
+export interface MonthlyCashReconciliation {
+  monthIso: string; // YYYY-MM
+  todayIso: string; // YYYY-MM-DD
+  initialCashBalance: number;
+  totalDebitToDate: number;
+  totalProjectCreditToDate: number;
+  totalStudioCreditToDate: number;
+  totalCreditToDate: number;
+  cashOnHandToday: number;
+  futureEntriesCount: number;
+  openingBalanceMonth: number;
+  monthDebit: number;
+  monthCreditProjects: number;
+  monthCreditStudio: number;
+  monthCreditTotal: number;
+  monthNet: number;
+  closingBalanceMonth: number;
+  monthEntries: CashLedgerEntry[];
+  studioExpensesByCategory: Array<{
+    category: StudioExpenseCategory;
+    amount: number;
+    count: number;
+  }>;
+  availableMonths: string[];
 }
 
 export interface SalaryAllocationDetail {
@@ -219,9 +287,12 @@ export interface ProjectFinanceSummary {
   fotTotal: number; // allocatedSalaryTotal + pieceworkTotal
   directExpensesTotal: number;
   totalCosts: number;
+  totalPayableNow: number; // Текущие обязательства к оплате на текущем этапе (с учётом уже выплаченного)
+  totalPayableNowRemaining: number; // Осталось выплатить по текущим обязательствам сейчас
+  futurePlannedCosts: number; // Плановый бюджет будущих периодов/этапов (не к оплате сейчас)
   totalCostsPaid: number;
   totalCostsRemaining: number;
-  netBalanceFromPaid: number; // paidTotal - totalCosts
+  netBalanceFromPaid: number; // paidTotal - totalPayableNow
   projectedMarginAmount: number; // contractTotal - totalCosts
   projectedMarginPercent: number; // (contractTotal - totalCosts) / contractTotal * 100
   fotPercentOfContract: number; // fotTotal / contractTotal * 100

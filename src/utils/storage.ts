@@ -95,8 +95,20 @@ export function loadLastCloudSnapshot(): CloudSnapshotBackup | null {
       savedAt: parsed.savedAt,
       data: {
         ...parsed.data,
+        settings: {
+          defaultFotLimitPercent: parsed.data.settings?.defaultFotLimitPercent ?? 45,
+          studioName: parsed.data.settings?.studioName || 'LIMUR PROJECT',
+          initialCashBalance:
+            typeof parsed.data.settings?.initialCashBalance === 'number' &&
+            Number.isFinite(parsed.data.settings.initialCashBalance)
+              ? parsed.data.settings.initialCashBalance
+              : 0,
+        },
         worklogs: Array.isArray(parsed.data.worklogs) ? parsed.data.worklogs : [],
         expenses: Array.isArray(parsed.data.expenses) ? parsed.data.expenses : [],
+        studioExpenses: Array.isArray(parsed.data.studioExpenses)
+          ? parsed.data.studioExpenses
+          : [],
         commercialProposals: Array.isArray(parsed.data.commercialProposals)
           ? parsed.data.commercialProposals
           : [],
@@ -143,14 +155,20 @@ export function loadAppData(): AppData {
 
     return {
       version: parsed.version || 2,
-      settings: parsed.settings || {
-        defaultFotLimitPercent: 45,
-        studioName: 'LIMUR PROJECT',
+      settings: {
+        defaultFotLimitPercent: parsed.settings?.defaultFotLimitPercent ?? 45,
+        studioName: parsed.settings?.studioName || 'LIMUR PROJECT',
+        initialCashBalance:
+          typeof parsed.settings?.initialCashBalance === 'number' &&
+          Number.isFinite(parsed.settings.initialCashBalance)
+            ? parsed.settings.initialCashBalance
+            : 0,
       },
       team: parsed.team,
       projects: parsed.projects,
       worklogs: parsed.worklogs,
       expenses: parsed.expenses,
+      studioExpenses: Array.isArray(parsed.studioExpenses) ? parsed.studioExpenses : [],
       commercialProposals: Array.isArray(parsed.commercialProposals)
         ? parsed.commercialProposals
         : [],
@@ -258,14 +276,20 @@ export function parseImportedJson(rawText: string): { ok: true; data: AppData } 
       ok: true,
       data: {
         version: parsed.version || 2,
-        settings: parsed.settings || {
-          defaultFotLimitPercent: 45,
-          studioName: 'LIMUR PROJECT',
+        settings: {
+          defaultFotLimitPercent: parsed.settings?.defaultFotLimitPercent ?? 45,
+          studioName: parsed.settings?.studioName || 'LIMUR PROJECT',
+          initialCashBalance:
+            typeof parsed.settings?.initialCashBalance === 'number' &&
+            Number.isFinite(parsed.settings.initialCashBalance)
+              ? parsed.settings.initialCashBalance
+              : 0,
         },
         team: parsed.team,
         projects: parsed.projects,
         worklogs: Array.isArray(parsed.worklogs) ? parsed.worklogs : [],
         expenses: Array.isArray(parsed.expenses) ? parsed.expenses : [],
+        studioExpenses: Array.isArray(parsed.studioExpenses) ? parsed.studioExpenses : [],
         commercialProposals: Array.isArray(parsed.commercialProposals)
           ? parsed.commercialProposals
           : [],

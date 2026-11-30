@@ -455,6 +455,12 @@ export const ProjectDetailView: React.FC<ProjectDetailViewProps> = ({
               {finance.netBalanceFromPaid >= 0 ? '+' : ''}
               {formatCurrency(finance.netBalanceFromPaid)}
             </div>
+            <div className="mt-1 font-mono text-[10px] tabular-nums text-[#A3A3A3]">
+              К оплате сейчас: {formatCurrency(finance.totalPayableNow)}
+              {finance.futurePlannedCosts > 0
+                ? ` · План далее: ${formatCurrency(finance.futurePlannedCosts)}`
+                : ''}
+            </div>
           </div>
         </div>
 

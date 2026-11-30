@@ -1,8 +1,9 @@
-import { PostgrestError, RealtimeChannel } from '@supabase/supabase-js';
+import { PostgrestError, RealtimeChannel, SupabaseClient } from '@supabase/supabase-js';
 import {
   createSupabaseClientForConfig,
   getActiveSupabaseConfig,
   getSupabaseClient,
+  recoverFromInvalidApiKey,
   supabase,
 } from '../supabaseClient';
 import { AppData } from '../types';
@@ -55,10 +56,17 @@ export function formatSupabaseError(
     code === '42P01' ||
     code === 'PGRST205' ||
     lower.includes('could not find the table') ||
-    lower.includes('relation') && lower.includes('does not exist')
+    (lower.includes('relation') && lower.includes('does not exist'))
   ) {
     humanHint =
       'Таблица public.studio_state не найдена в базе. Выполните SQL-скрипт в Supabase SQL Editor.';
+  } else if (
+    lower.includes('invalid api key') ||
+    lower.includes('apikey') ||
+    lower.includes('jwt')
+  ) {
+    humanHint =
+      'Неверный Anon / Publishable Key. Используйте актуальный публичный anon JWT-ключ из Supabase → Project Settings → API.';
   } else if (
     code === '42501' ||
     status === 401 ||
@@ -68,13 +76,6 @@ export function formatSupabaseError(
   ) {
     humanHint =
       'Запрос заблокирован политиками RLS или правами доступа (401/403). Выполните блок GRANT и CREATE POLICY в SQL Editor.';
-  } else if (
-    lower.includes('invalid api key') ||
-    lower.includes('apikey') ||
-    lower.includes('jwt')
-  ) {
-    humanHint =
-      'Неверный Anon / Publishable Key. Скопируйте актуальный ключ из Supabase → Project Settings → API.';
   } else if (
     lower.includes('failed to fetch') ||
     lower.includes('network') ||
@@ -95,6 +96,33 @@ export function formatSupabaseError(
     hint,
     humanHint,
   };
+}
+
+function isInvalidApiKeyError(err: PostgrestError | null | undefined, status?: number): boolean {
+  if (!err && status !== 401) return false;
+  const msg = `${err?.message || ''} ${err?.hint || ''} ${err?.details || ''}`.toLowerCase();
+  return (
+    status === 401 ||
+    msg.includes('invalid api key') ||
+    msg.includes('apikey') ||
+    msg.includes('jwt')
+  );
+}
+
+function isMissingColumnError(
+  err: PostgrestError | null | undefined,
+  columnName?: string
+): boolean {
+  if (!err) return false;
+  const code = err.code || '';
+  const msg = `${err.message || ''} ${err.details || ''}`.toLowerCase();
+  const isColErr =
+    code === '42703' ||
+    code === 'PGRST204' ||
+    (msg.includes('column') && (msg.includes('does not exist') || msg.includes('could not find')));
+  if (!isColErr) return false;
+  if (!columnName) return true;
+  return msg.includes(columnName.toLowerCase());
 }
 
 /**
@@ -137,6 +165,18 @@ function logSupabaseError(operation: string, formatted: SupabaseSyncError, rawEr
   });
 }
 
+function extractRowState(row: unknown): unknown {
+  if (!row || typeof row !== 'object') return null;
+  const record = row as Record<string, unknown>;
+  if (record.payload && typeof record.payload === 'object') {
+    return record.payload;
+  }
+  if (record.data && typeof record.data === 'object') {
+    return record.data;
+  }
+  return null;
+}
+
 function normalizePayload(raw: unknown): AppData | null {
   if (!raw || typeof raw !== 'object') return null;
   const candidate = raw as Partial<AppData>;
@@ -148,14 +188,20 @@ function normalizePayload(raw: unknown): AppData | null {
 
   return {
     version: typeof candidate.version === 'number' ? candidate.version : 1,
-    settings: candidate.settings || {
-      defaultFotLimitPercent: 45,
-      studioName: 'LIMUR PROJECT',
+    settings: {
+      defaultFotLimitPercent: candidate.settings?.defaultFotLimitPercent ?? 45,
+      studioName: candidate.settings?.studioName || 'LIMUR PROJECT',
+      initialCashBalance:
+        typeof candidate.settings?.initialCashBalance === 'number' &&
+        Number.isFinite(candidate.settings.initialCashBalance)
+          ? candidate.settings.initialCashBalance
+          : 0,
     },
     team: candidate.team,
     projects: candidate.projects,
     worklogs: Array.isArray(candidate.worklogs) ? candidate.worklogs : [],
     expenses: Array.isArray(candidate.expenses) ? candidate.expenses : [],
+    studioExpenses: Array.isArray(candidate.studioExpenses) ? candidate.studioExpenses : [],
     commercialProposals: Array.isArray(candidate.commercialProposals)
       ? candidate.commercialProposals
       : [],
@@ -182,6 +228,16 @@ function withTimeout<T>(promise: PromiseLike<T>, timeoutMs = REQUEST_TIMEOUT_MS)
   });
 }
 
+async function queryStudioStateRow(client: SupabaseClient) {
+  return withTimeout(
+    client
+      .from(TABLE_NAME)
+      .select('*')
+      .eq('id', ROW_ID)
+      .maybeSingle()
+  );
+}
+
 export async function fetchStudioState(): Promise<{
   ok: boolean;
   data: AppData | null;
@@ -202,13 +258,17 @@ export async function fetchStudioState(): Promise<{
   }
 
   try {
-    const { data, error, status } = await withTimeout(
-      client
-        .from(TABLE_NAME)
-        .select('id, payload')
-        .eq('id', ROW_ID)
-        .maybeSingle()
-    );
+    let { data, error, status } = await queryStudioStateRow(client);
+
+    if (error && isInvalidApiKeyError(error, status)) {
+      const recovered = recoverFromInvalidApiKey();
+      if (recovered) {
+        const retry = await queryStudioStateRow(recovered);
+        data = retry.data;
+        error = retry.error;
+        status = retry.status;
+      }
+    }
 
     if (error) {
       const formatted = formatSupabaseError(error, status);
@@ -216,11 +276,12 @@ export async function fetchStudioState(): Promise<{
       return { ok: false, data: null, error: formatted };
     }
 
-    if (!data || !data.payload) {
+    const rowPayload = extractRowState(data);
+    if (!rowPayload) {
       return { ok: true, data: null };
     }
 
-    return { ok: true, data: normalizePayload(data.payload) };
+    return { ok: true, data: normalizePayload(rowPayload) };
   } catch (err) {
     const formatted = formatSupabaseError(err);
     logSupabaseError('fetchStudioState', formatted, err);
@@ -230,6 +291,80 @@ export async function fetchStudioState(): Promise<{
       error: formatted,
     };
   }
+}
+
+async function upsertStudioStateWithSchemaFallback(
+  client: SupabaseClient,
+  data: AppData
+): Promise<{ error: PostgrestError | null; status: number }> {
+  const nowIso = new Date().toISOString();
+
+  // Attempt 1: Standard schema (id, payload, updated_at)
+  const first = await withTimeout(
+    client
+      .from(TABLE_NAME)
+      .upsert(
+        {
+          id: ROW_ID,
+          payload: data,
+          updated_at: nowIso,
+        },
+        { onConflict: 'id' }
+      )
+  );
+
+  if (!first.error) {
+    return { error: null, status: first.status };
+  }
+
+  // Fallback if `payload` column doesn't exist — use `data` column instead
+  if (isMissingColumnError(first.error, 'payload')) {
+    const second = await withTimeout(
+      client
+        .from(TABLE_NAME)
+        .upsert(
+          {
+            id: ROW_ID,
+            data,
+            updated_at: nowIso,
+          },
+          { onConflict: 'id' }
+        )
+    );
+    if (!second.error || !isMissingColumnError(second.error, 'updated_at')) {
+      return { error: second.error, status: second.status };
+    }
+    const third = await withTimeout(
+      client
+        .from(TABLE_NAME)
+        .upsert(
+          {
+            id: ROW_ID,
+            data,
+          },
+          { onConflict: 'id' }
+        )
+    );
+    return { error: third.error, status: third.status };
+  }
+
+  // Fallback if `updated_at` column doesn't exist
+  if (isMissingColumnError(first.error, 'updated_at')) {
+    const fallback = await withTimeout(
+      client
+        .from(TABLE_NAME)
+        .upsert(
+          {
+            id: ROW_ID,
+            payload: data,
+          },
+          { onConflict: 'id' }
+        )
+    );
+    return { error: fallback.error, status: fallback.status };
+  }
+
+  return { error: first.error, status: first.status };
 }
 
 export async function saveStudioStateRemote(data: AppData): Promise<{
@@ -251,17 +386,16 @@ export async function saveStudioStateRemote(data: AppData): Promise<{
   }
 
   try {
-    const { error, status } = await withTimeout(
-      client
-        .from(TABLE_NAME)
-        .upsert(
-          {
-            id: ROW_ID,
-            payload: data,
-          },
-          { onConflict: 'id' }
-        )
-    );
+    let { error, status } = await upsertStudioStateWithSchemaFallback(client, data);
+
+    if (error && isInvalidApiKeyError(error, status)) {
+      const recovered = recoverFromInvalidApiKey();
+      if (recovered) {
+        const retry = await upsertStudioStateWithSchemaFallback(recovered, data);
+        error = retry.error;
+        status = retry.status;
+      }
+    }
 
     if (error) {
       const formatted = formatSupabaseError(error, status);
@@ -292,7 +426,9 @@ export async function testSupabaseConnection(
   const testClient = createSupabaseClientForConfig(url, anonKey);
   if (!testClient) {
     const formatted = formatSupabaseError(
-      new Error('Некорректный формат Project URL (ожидается https://....supabase.co) или пустой Anon Key')
+      new Error(
+        'Некорректный формат Project URL (ожидается https://....supabase.co) или пустой Anon Key'
+      )
     );
     return {
       ok: false,
@@ -388,9 +524,9 @@ export function subscribeStudioState(
         (payload) => {
           if (cleanedUp) return;
           try {
-            const nextRow = payload.new as { id?: string; payload?: unknown } | undefined;
-            if (!nextRow || !nextRow.payload) return;
-            const normalized = normalizePayload(nextRow.payload);
+            const rowState = extractRowState(payload.new);
+            if (!rowState) return;
+            const normalized = normalizePayload(rowState);
             if (normalized) {
               onRemoteData(normalized);
             }
@@ -416,7 +552,10 @@ export function subscribeStudioState(
         }
       });
   } catch (err) {
-    console.warn('[LIMUR PROJECT][Supabase][Realtime] Unavailable — falling back to REST sync:', err);
+    console.warn(
+      '[LIMUR PROJECT][Supabase][Realtime] Unavailable — falling back to REST sync:',
+      err
+    );
     onRealtimeStatus?.('error', err);
     return () => {};
   }

@@ -14,13 +14,14 @@ import {
   Table2,
   Trash2,
 } from 'lucide-react';
-import { AppData, Project, ProjectStatus } from '../types';
+import { AppData, Project, ProjectStatus, StudioExpense } from '../types';
 import {
   calculateStudioPulse,
   formatCurrency,
   getProjectProgress,
 } from '../utils/calculations';
 import { ArchitecturalDonutChart, DonutSlice } from './ArchitecturalDonutChart';
+import { StudioCashLedgerSection } from './StudioCashLedgerSection';
 
 interface StudioPulseViewProps {
   data: AppData;
@@ -32,6 +33,10 @@ interface StudioPulseViewProps {
   onCopyClientLink: (project: Project) => void;
   onUpdateProjectStatus: (projectId: string, status: ProjectStatus) => void;
   onOpenBackup: () => void;
+  onUpdateInitialCashBalance: (amount: number) => void;
+  onAddStudioExpense: (expense: StudioExpense) => void;
+  onUpdateStudioExpense: (expense: StudioExpense) => void;
+  onDeleteStudioExpense: (id: string) => void;
 }
 
 const STATUS_FILTERS: Array<'Все' | ProjectStatus> = [
@@ -113,6 +118,10 @@ export const StudioPulseView: React.FC<StudioPulseViewProps> = ({
   onCopyClientLink,
   onUpdateProjectStatus,
   onOpenBackup,
+  onUpdateInitialCashBalance,
+  onAddStudioExpense,
+  onUpdateStudioExpense,
+  onDeleteStudioExpense,
 }) => {
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<'Все' | ProjectStatus>('Все');
@@ -386,27 +395,34 @@ export const StudioPulseView: React.FC<StudioPulseViewProps> = ({
             </div>
           </div>
 
-          {/* KPI 4: Focal Accent Card — Текущее сальдо и маржа */}
+          {/* KPI 4: Focal Accent Card — Остаток в кассе на сегодня и маржа */}
           <div className="flex flex-col justify-between border-t-4 border-t-white bg-[#0A0A0A] p-6 text-white xl:border-t-0 xl:border-l-2 xl:border-l-white">
             <div>
               <div className="flex items-center justify-between gap-2">
                 <span className="text-xs font-semibold tracking-wide text-white">
-                  04. Текущее сальдо
+                  04. Остаток в кассе на сегодня
                 </span>
                 <span
                   className={`h-2.5 w-2.5 shrink-0 ${
-                    pulse.cashBalance < 0 ? 'bg-[#DC2626]' : 'bg-[#15803D]'
+                    pulse.cashOnHandToday < 0 ? 'bg-[#DC2626]' : 'bg-[#15803D]'
                   }`}
                   aria-hidden="true"
                 />
               </div>
               <div
                 className={`mt-3 font-mono text-3xl font-bold tabular-nums ${
-                  pulse.cashBalance < 0 ? 'text-[#F87171]' : 'text-white'
+                  pulse.cashOnHandToday < 0 ? 'text-[#F87171]' : 'text-white'
                 }`}
               >
-                {pulse.cashBalance >= 0 ? '+' : ''}
-                {formatCurrency(pulse.cashBalance)}
+                {pulse.cashOnHandToday < 0 ? '−' : ''}
+                {formatCurrency(Math.abs(pulse.cashOnHandToday))}
+              </div>
+              <div className="mt-1.5 font-mono text-[11px] tabular-nums text-[#A3A3A3]">
+                Сальдо этапов:{' '}
+                <span className={pulse.cashBalance < 0 ? 'text-[#F87171]' : 'text-[#4ADE80]'}>
+                  {pulse.cashBalance >= 0 ? '+' : ''}
+                  {formatCurrency(pulse.cashBalance)}
+                </span>
               </div>
             </div>
             <div className="mt-5 grid grid-cols-2 gap-3 border-t border-[#333333] pt-3.5 text-xs">
@@ -438,6 +454,16 @@ export const StudioPulseView: React.FC<StudioPulseViewProps> = ({
           </div>
         </div>
       </section>
+
+      {/* 1b. Cash on Hand Today, Initial Cash Balance, Monthly Debit / Credit & Studio Other Expenses */}
+      <StudioCashLedgerSection
+        data={data}
+        onUpdateInitialCashBalance={onUpdateInitialCashBalance}
+        onAddStudioExpense={onAddStudioExpense}
+        onUpdateStudioExpense={onUpdateStudioExpense}
+        onDeleteStudioExpense={onDeleteStudioExpense}
+        onSelectProject={onSelectProject}
+      />
 
       {/* 2. Studio-Wide Summary Charts (Comparison Across Projects + Cost Structure Donut) */}
       {data.projects.length > 0 && (
@@ -568,7 +594,7 @@ export const StudioPulseView: React.FC<StudioPulseViewProps> = ({
                           ? 'Превышение бюджета КП — проект уходит в минус'
                           : fin.isOverFotLimit
                           ? `Превышен порог ФОТ (${fin.fotPercentOfContract.toFixed(1)}% при лимите ${fin.fotLimitPercent}%)`
-                          : 'Кассовый разрыв — расходы превысили полученные от клиента оплаты'}
+                          : `Кассовый разрыв — текущие обязательства (${formatCurrency(fin.totalPayableNow)}) превысили полученные оплаты (${formatCurrency(fin.paidTotal)})`}
                       </div>
                     )}
                   </div>

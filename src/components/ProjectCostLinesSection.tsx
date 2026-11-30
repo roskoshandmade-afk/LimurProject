@@ -12,8 +12,11 @@ import {
 } from '../types';
 import {
   formatCurrency,
+  formatDate,
   formatNumber,
   getCostLineEffectiveBudget,
+  getCostLineEffectivePayableNow,
+  getTodayIso,
 } from '../utils/calculations';
 
 interface ProjectCostLinesSectionProps {
@@ -52,6 +55,9 @@ export const ProjectCostLinesSection: React.FC<ProjectCostLinesSectionProps> = (
   const [payMode, setPayMode] = useState<CostLinePayMode>('piecework');
   const [budgetAmount, setBudgetAmount] = useState('40000');
   const [paidAmount, setPaidAmount] = useState('0');
+  const [paidDate, setPaidDate] = useState('');
+  const [payableNowAmount, setPayableNowAmount] = useState('');
+  const [plannedPeriodLabel, setPlannedPeriodLabel] = useState('');
   const [monthlySalary, setMonthlySalary] = useState('95000');
   const [salaryUnit, setSalaryUnit] = useState<SalaryAllocationUnit>('days');
   const [workedUnits, setWorkedUnits] = useState('5');
@@ -102,18 +108,32 @@ export const ProjectCostLinesSection: React.FC<ProjectCostLinesSectionProps> = (
   // Totals for cost lines table
   const linesSummary = useMemo(() => {
     let totalBudget = 0;
+    let totalPayableNow = 0;
     let totalPaid = 0;
     for (const line of costLines) {
       const eff = getCostLineEffectiveBudget(line);
+      const payableNow = getCostLineEffectivePayableNow(line, finance.paidPercent);
       const paid = Math.min(eff, Math.max(0, Number(line.paidAmount) || 0));
       totalBudget += eff;
+      totalPayableNow += payableNow;
       totalPaid += paid;
     }
+    const totalPayableNowRemaining = Math.max(0, totalPayableNow - totalPaid);
+    const totalFuturePlan = Math.max(0, totalBudget - totalPayableNow);
     const totalRemaining = Math.max(0, totalBudget - totalPaid);
     const paidPct = totalBudget > 0 ? Math.round((totalPaid / totalBudget) * 100) : 0;
     const remPct = totalBudget > 0 ? Math.max(0, 100 - paidPct) : 0;
-    return { totalBudget, totalPaid, totalRemaining, paidPct, remPct };
-  }, [costLines]);
+    return {
+      totalBudget,
+      totalPayableNow,
+      totalPayableNowRemaining,
+      totalFuturePlan,
+      totalPaid,
+      totalRemaining,
+      paidPct,
+      remPct,
+    };
+  }, [costLines, finance.paidPercent]);
 
   // Traffic Light for Project Margin & FOT (Green if FOT <= 45% and positive margin; Red if negative / cash gap)
   const trafficLight = useMemo(() => {
@@ -125,7 +145,7 @@ export const ProjectCostLinesSection: React.FC<ProjectCostLinesSectionProps> = (
         borderClass: 'border-[#DC2626]',
         textClass: 'text-[#DC2626]',
         label: 'Убыток по объекту',
-        detail: `Затраты превысили договор КП на ${formatCurrency(Math.abs(finance.projectedMarginAmount))} (скидка или перерасход команды).`,
+        detail: `Плановые затраты превысили договор КП на ${formatCurrency(Math.abs(finance.projectedMarginAmount))} (скидка или перерасход команды).`,
       };
     }
     if (finance.isCashNegative) {
@@ -135,7 +155,7 @@ export const ProjectCostLinesSection: React.FC<ProjectCostLinesSectionProps> = (
         borderClass: 'border-[#DC2626]',
         textClass: 'text-[#DC2626]',
         label: 'Кассовый разрыв',
-        detail: `Затраты (${formatCurrency(finance.totalCosts)}) выше оплаченных клиентом этапов (${formatCurrency(finance.paidTotal)}).`,
+        detail: `Текущие обязательства к оплате (${formatCurrency(finance.totalPayableNow)}) выше оплаченных клиентом этапов (${formatCurrency(finance.paidTotal)}).`,
       };
     }
     if (finance.fotPercentOfContract > limit) {
@@ -145,7 +165,7 @@ export const ProjectCostLinesSection: React.FC<ProjectCostLinesSectionProps> = (
         borderClass: 'border-[#D97706]',
         textClass: 'text-[#D97706]',
         label: `ФОТ выше ${limit}% (${finance.fotPercentOfContract.toFixed(1)}%)`,
-        detail: `Маржа положительная (${formatCurrency(finance.projectedMarginAmount)}), но доля команды превышает целевой порог ${limit}%.`,
+        detail: `Маржа положительная (${formatCurrency(finance.projectedMarginAmount)}), но плановая доля команды превышает целевой порог ${limit}%.`,
       };
     }
     return {
@@ -154,7 +174,7 @@ export const ProjectCostLinesSection: React.FC<ProjectCostLinesSectionProps> = (
       borderClass: 'border-[#15803D]',
       textClass: 'text-[#15803D]',
       label: `В норме · ФОТ ≤ ${limit}%`,
-      detail: `ФОТ составляет ${finance.fotPercentOfContract.toFixed(1)}% от договора, прогнозная маржа ${finance.projectedMarginPercent.toFixed(1)}%.`,
+      detail: `План ФОТ — ${finance.fotPercentOfContract.toFixed(1)}% от договора, к оплате сейчас — ${formatCurrency(finance.totalPayableNow)} (оплачено клиентом ${formatCurrency(finance.paidTotal)}).`,
     };
   }, [finance]);
 
@@ -165,6 +185,19 @@ export const ProjectCostLinesSection: React.FC<ProjectCostLinesSectionProps> = (
     return Math.round(s * (w / c));
   }, [monthlySalary, workedUnits, monthlyCapacityUnits]);
 
+  const previewFormBudget = useMemo(() => {
+    return payMode === 'salary'
+      ? previewSalaryBudget
+      : Math.max(0, Number(budgetAmount) || 0);
+  }, [payMode, previewSalaryBudget, budgetAmount]);
+
+  const previewAutoPayableNow = useMemo(() => {
+    const clampedPct = Math.max(0, Math.min(100, finance.paidPercent));
+    const paid = Math.min(previewFormBudget, Math.max(0, Number(paidAmount) || 0));
+    const proportional = Math.round(previewFormBudget * (clampedPct / 100));
+    return Math.max(paid, Math.min(previewFormBudget, proportional));
+  }, [previewFormBudget, paidAmount, finance.paidPercent]);
+
   const openNewForm = (presetRole?: ProjectCostRole) => {
     const r = presetRole || 'Дизайнер';
     setEditingId(null);
@@ -174,6 +207,9 @@ export const ProjectCostLinesSection: React.FC<ProjectCostLinesSectionProps> = (
     setPayMode(r === 'Бензин и печать альбомов' ? 'overhead' : 'piecework');
     setBudgetAmount(r === 'Бензин и печать альбомов' ? '10000' : '40000');
     setPaidAmount('0');
+    setPaidDate('');
+    setPayableNowAmount('');
+    setPlannedPeriodLabel('');
     setMonthlySalary(String(salariedTeam[0]?.monthlySalary || 95000));
     setSalaryUnit('days');
     setWorkedUnits('5');
@@ -190,6 +226,13 @@ export const ProjectCostLinesSection: React.FC<ProjectCostLinesSectionProps> = (
     setPayMode(line.payMode);
     setBudgetAmount(String(line.budgetAmount || 0));
     setPaidAmount(String(line.paidAmount || 0));
+    setPaidDate(line.paidDate || '');
+    setPayableNowAmount(
+      typeof line.payableNowAmount === 'number' && Number.isFinite(line.payableNowAmount)
+        ? String(line.payableNowAmount)
+        : ''
+    );
+    setPlannedPeriodLabel(line.plannedPeriodLabel || '');
     setMonthlySalary(String(line.monthlySalary || 95000));
     setSalaryUnit(line.salaryUnit || 'days');
     setWorkedUnits(String(line.workedUnits || 0));
@@ -237,6 +280,11 @@ export const ProjectCostLinesSection: React.FC<ProjectCostLinesSectionProps> = (
       ? previewSalaryBudget
       : Math.max(0, Number(budgetAmount) || 0);
     const cleanPaid = Math.min(effBudget, Math.max(0, Number(paidAmount) || 0));
+    const trimmedPayableNow = payableNowAmount.trim();
+    const parsedPayableNow =
+      trimmedPayableNow === ''
+        ? undefined
+        : Math.max(cleanPaid, Math.min(effBudget, Math.max(0, Number(trimmedPayableNow) || 0)));
 
     const nextLine: ProjectCostLine = {
       id: editingId || createId('cl'),
@@ -248,6 +296,9 @@ export const ProjectCostLinesSection: React.FC<ProjectCostLinesSectionProps> = (
       payMode,
       budgetAmount: effBudget,
       paidAmount: cleanPaid,
+      paidDate: cleanPaid > 0 ? paidDate.trim() || getTodayIso() : undefined,
+      ...(parsedPayableNow !== undefined ? { payableNowAmount: parsedPayableNow } : {}),
+      plannedPeriodLabel: plannedPeriodLabel.trim() || undefined,
       ...(isSalary
         ? {
             monthlySalary: Math.max(0, Number(monthlySalary) || 0),
@@ -284,7 +335,22 @@ export const ProjectCostLinesSection: React.FC<ProjectCostLinesSectionProps> = (
     onUpdateProject({
       ...project,
       costLines: costLines.map((l) =>
-        l.id === line.id ? { ...l, paidAmount: nextPaid } : l
+        l.id === line.id
+          ? {
+              ...l,
+              paidAmount: nextPaid,
+              paidDate: nextPaid > 0 ? l.paidDate || getTodayIso() : undefined,
+            }
+          : l
+      ),
+    });
+  };
+
+  const handleCostLinePaidDateChange = (lineId: string, nextDate: string) => {
+    onUpdateProject({
+      ...project,
+      costLines: costLines.map((l) =>
+        l.id === lineId ? { ...l, paidDate: nextDate || undefined } : l
       ),
     });
   };
@@ -316,7 +382,7 @@ export const ProjectCostLinesSection: React.FC<ProjectCostLinesSectionProps> = (
 
       {/* Margin & FOT Traffic Light Strip */}
       <div className="grid grid-cols-1 gap-px border-b border-[#0A0A0A] bg-[#D4D4D4] lg:grid-cols-12">
-        <div className="flex items-start gap-3 bg-white px-5 py-4 lg:col-span-5">
+        <div className="flex items-start gap-3 bg-white px-5 py-4 lg:col-span-4">
           <span
             className={`mt-1 h-3 w-3 shrink-0 ${trafficLight.dotClass}`}
             aria-hidden="true"
@@ -332,7 +398,7 @@ export const ProjectCostLinesSection: React.FC<ProjectCostLinesSectionProps> = (
         </div>
 
         <div className="bg-[#F4F4F4] px-4 py-3.5 lg:col-span-2">
-          <div className="text-[10px] text-[#525252]">Бюджет затрат</div>
+          <div className="text-[10px] text-[#525252]">План на весь срок</div>
           <div className="mt-1 font-mono text-sm font-bold tabular-nums text-[#0A0A0A]">
             {formatCurrency(linesSummary.totalBudget)}
           </div>
@@ -342,37 +408,42 @@ export const ProjectCostLinesSection: React.FC<ProjectCostLinesSectionProps> = (
         </div>
 
         <div className="bg-[#F4F4F4] px-4 py-3.5 lg:col-span-2">
+          <div className="text-[10px] text-[#525252]">К оплате сейчас</div>
+          <div className="mt-1 font-mono text-sm font-bold tabular-nums text-[#2563EB]">
+            {formatCurrency(linesSummary.totalPayableNow)}
+          </div>
+          <div className="font-mono text-[10px] tabular-nums text-[#525252]">
+            {linesSummary.totalPayableNowRemaining > 0
+              ? `Доплатить: ${formatCurrency(linesSummary.totalPayableNowRemaining)}`
+              : 'Текущий этап закрыт'}
+          </div>
+        </div>
+
+        <div className="bg-[#F4F4F4] px-4 py-3.5 lg:col-span-2">
           <div className="text-[10px] text-[#525252]">Выплачено</div>
           <div className="mt-1 font-mono text-sm font-bold tabular-nums text-[#15803D]">
             {formatCurrency(linesSummary.totalPaid)}
           </div>
           <div className="font-mono text-[10px] tabular-nums text-[#525252]">
-            {linesSummary.paidPct}% от бюджета
+            {linesSummary.paidPct}% от плана
           </div>
         </div>
 
-        <div className="bg-[#0A0A0A] px-4 py-3.5 text-white lg:col-span-3">
-          <div className="flex items-center justify-between text-[10px] text-[#A3A3A3]">
-            <span>Остаток к выплате</span>
-            <span>Маржа объекта</span>
+        <div className="bg-[#0A0A0A] px-4 py-3.5 text-white lg:col-span-2">
+          <div className="text-[10px] text-[#A3A3A3]">Маржа объекта</div>
+          <div
+            className={`mt-1 font-mono text-sm font-bold tabular-nums ${
+              finance.isNegativeMargin
+                ? 'text-[#F87171]'
+                : finance.fotPercentOfContract > (finance.fotLimitPercent || 45)
+                ? 'text-[#FBBF24]'
+                : 'text-[#4ADE80]'
+            }`}
+          >
+            {finance.projectedMarginPercent.toFixed(1)}%
           </div>
-          <div className="mt-1 flex items-baseline justify-between gap-2 font-mono text-sm font-bold tabular-nums">
-            <span className="text-white">{formatCurrency(linesSummary.totalRemaining)}</span>
-            <span
-              className={
-                finance.isNegativeMargin
-                  ? 'text-[#F87171]'
-                  : finance.fotPercentOfContract > (finance.fotLimitPercent || 45)
-                  ? 'text-[#FBBF24]'
-                  : 'text-[#4ADE80]'
-              }
-            >
-              {finance.projectedMarginPercent.toFixed(1)}%
-            </span>
-          </div>
-          <div className="flex items-center justify-between font-mono text-[10px] tabular-nums text-[#A3A3A3]">
-            <span>{linesSummary.remPct}% осталось</span>
-            <span>{formatCurrency(finance.projectedMarginAmount)}</span>
+          <div className="font-mono text-[10px] tabular-nums text-[#A3A3A3]">
+            {formatCurrency(finance.projectedMarginAmount)}
           </div>
         </div>
       </div>
@@ -557,6 +628,37 @@ export const ProjectCostLinesSection: React.FC<ProjectCostLinesSectionProps> = (
 
             <div>
               <label className="mb-1 block text-[11px] font-medium text-[#525252]">
+                К оплате сейчас (текущий этап), ₽
+              </label>
+              <input
+                type="number"
+                min="0"
+                step="500"
+                value={payableNowAmount}
+                onChange={(e) => setPayableNowAmount(e.target.value)}
+                placeholder={`Авто (${finance.paidPercent}%): ${previewAutoPayableNow}`}
+                className="h-9 w-full border border-[#0A0A0A] bg-white px-3 font-mono text-xs tabular-nums text-[#0A0A0A] focus:outline-none"
+              />
+              <div className="mt-1 text-[10px] text-[#525252]">
+                Пусто = авто по оплате КП ({formatCurrency(previewAutoPayableNow)}) · 0 = план на будущее
+              </div>
+            </div>
+
+            <div>
+              <label className="mb-1 block text-[11px] font-medium text-[#525252]">
+                Срок / период плана (опц.)
+              </label>
+              <input
+                type="text"
+                value={plannedPeriodLabel}
+                onChange={(e) => setPlannedPeriodLabel(e.target.value)}
+                placeholder="Напр.: 1,5 мес. или Этап 2"
+                className="h-9 w-full border border-[#D4D4D4] bg-white px-3 text-xs text-[#0A0A0A] focus:border-[#0A0A0A] focus:outline-none"
+              />
+            </div>
+
+            <div>
+              <label className="mb-1 block text-[11px] font-medium text-[#525252]">
                 Выплачено на сегодня, ₽
               </label>
               <input
@@ -564,12 +666,30 @@ export const ProjectCostLinesSection: React.FC<ProjectCostLinesSectionProps> = (
                 min="0"
                 step="500"
                 value={paidAmount}
-                onChange={(e) => setPaidAmount(e.target.value)}
+                onChange={(e) => {
+                  const nextVal = e.target.value;
+                  setPaidAmount(nextVal);
+                  if ((Number(nextVal) || 0) > 0 && !paidDate) {
+                    setPaidDate(getTodayIso());
+                  }
+                }}
                 className="h-9 w-full border border-[#D4D4D4] bg-white px-3 font-mono text-xs tabular-nums text-[#0A0A0A] focus:border-[#0A0A0A] focus:outline-none"
               />
             </div>
 
-            <div className={payMode === 'salary' ? 'sm:col-span-2 lg:col-span-3' : 'sm:col-span-2 lg:col-span-3'}>
+            <div>
+              <label className="mb-1 block text-[11px] font-medium text-[#525252]">
+                Дата выплаты (для сверки месяца)
+              </label>
+              <input
+                type="date"
+                value={paidDate}
+                onChange={(e) => setPaidDate(e.target.value)}
+                className="h-9 w-full border border-[#D4D4D4] bg-white px-2.5 font-mono text-xs text-[#0A0A0A] focus:border-[#0A0A0A] focus:outline-none"
+              />
+            </div>
+
+            <div className="sm:col-span-2">
               <label className="mb-1 block text-[11px] font-medium text-[#525252]">
                 Комментарий / объём работ
               </label>
@@ -577,7 +697,7 @@ export const ProjectCostLinesSection: React.FC<ProjectCostLinesSectionProps> = (
                 type="text"
                 value={note}
                 onChange={(e) => setNote(e.target.value)}
-                placeholder="Например: 3D-визуализация + правки, или 250 ₽/м² за РД"
+                placeholder="Напр.: 3D-визуализация + правки"
                 className="h-9 w-full border border-[#D4D4D4] bg-white px-3 text-xs text-[#0A0A0A] focus:border-[#0A0A0A] focus:outline-none"
               />
             </div>
@@ -628,22 +748,24 @@ export const ProjectCostLinesSection: React.FC<ProjectCostLinesSectionProps> = (
             <tr className="border-b border-[#0A0A0A] bg-[#F4F4F4] text-[11px] font-semibold text-[#0A0A0A]">
               <th className="px-5 py-3">Роль и исполнитель</th>
               <th className="px-4 py-3">Формат</th>
-              <th className="px-4 py-3 text-right">Бюджет (Всего)</th>
+              <th className="px-4 py-3 text-right">План (на весь срок)</th>
+              <th className="px-4 py-3 text-right">К оплате сейчас</th>
               <th className="px-4 py-3 text-right">Выплачено</th>
-              <th className="px-4 py-3 text-right">Остаток к выплате</th>
+              <th className="px-4 py-3 text-right">Остаток</th>
               <th className="px-5 py-3 text-right">Действия</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-[#D4D4D4] text-xs">
             {costLines.length === 0 ? (
               <tr>
-                <td colSpan={6} className="px-5 py-8 text-center text-[#525252]">
+                <td colSpan={7} className="px-5 py-8 text-center text-[#525252]">
                   Строки затрат команды и накладных ещё не добавлены. Нажмите «+ Добавить строку затрат».
                 </td>
               </tr>
             ) : (
               costLines.map((line) => {
                 const effBudget = getCostLineEffectiveBudget(line);
+                const payableNow = getCostLineEffectivePayableNow(line, finance.paidPercent);
                 const paid = Math.min(effBudget, Math.max(0, Number(line.paidAmount) || 0));
                 const remaining = Math.max(0, effBudget - paid);
                 const paidPct = effBudget > 0 ? Math.round((paid / effBudget) * 100) : 100;
@@ -661,6 +783,11 @@ export const ProjectCostLinesSection: React.FC<ProjectCostLinesSectionProps> = (
                         <span className="font-bold text-[#0A0A0A]">{line.role}</span>
                         <span className="text-[#D4D4D4]">·</span>
                         <span className="font-medium text-[#0A0A0A]">{line.assigneeName}</span>
+                        {line.plannedPeriodLabel && (
+                          <span className="border border-[#D4D4D4] bg-[#F4F4F4] px-1.5 py-0.5 font-mono text-[10px] text-[#525252]">
+                            {line.plannedPeriodLabel}
+                          </span>
+                        )}
                         {isMultiRole && (
                           <span
                             className="border border-[#0A0A0A] bg-[#F4F4F4] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[#0A0A0A]"
@@ -693,8 +820,28 @@ export const ProjectCostLinesSection: React.FC<ProjectCostLinesSectionProps> = (
                       )}
                     </td>
 
-                    <td className="px-4 py-3.5 text-right font-mono font-bold tabular-nums text-[#0A0A0A] whitespace-nowrap">
-                      {formatCurrency(effBudget)}
+                    <td className="px-4 py-3.5 text-right whitespace-nowrap">
+                      <div className="font-mono font-bold tabular-nums text-[#0A0A0A]">
+                        {formatCurrency(effBudget)}
+                      </div>
+                      {effBudget > payableNow && (
+                        <div className="font-mono text-[10px] tabular-nums text-[#525252]">
+                          далее: {formatCurrency(effBudget - payableNow)}
+                        </div>
+                      )}
+                    </td>
+
+                    <td className="px-4 py-3.5 text-right whitespace-nowrap">
+                      <div className="font-mono font-semibold tabular-nums text-[#2563EB]">
+                        {formatCurrency(payableNow)}
+                      </div>
+                      <div className="font-mono text-[10px] tabular-nums text-[#525252]">
+                        {typeof line.payableNowAmount === 'number'
+                          ? payableNow > paid
+                            ? `допл. ${formatCurrency(payableNow - paid)}`
+                            : 'закрыто'
+                          : `авто ${finance.paidPercent}%`}
+                      </div>
                     </td>
 
                     <td className="px-4 py-3.5 text-right whitespace-nowrap">
@@ -703,7 +850,21 @@ export const ProjectCostLinesSection: React.FC<ProjectCostLinesSectionProps> = (
                       </div>
                       <div className="font-mono text-[10px] tabular-nums text-[#525252]">
                         {paidPct}%
+                        {paid > 0 && line.paidDate ? ` · ${formatDate(line.paidDate)}` : ''}
                       </div>
+                      {paid > 0 && (
+                        <div className="mt-1 flex justify-end">
+                          <input
+                            type="date"
+                            aria-label={`Дата выплаты: ${line.role} ${line.assigneeName}`}
+                            value={line.paidDate || ''}
+                            onChange={(e) =>
+                              handleCostLinePaidDateChange(line.id, e.target.value)
+                            }
+                            className="h-6 border border-[#D4D4D4] bg-white px-1.5 font-mono text-[10px] text-[#0A0A0A] focus:border-[#0A0A0A] focus:outline-none"
+                          />
+                        </div>
+                      )}
                     </td>
 
                     <td className="px-4 py-3.5 text-right whitespace-nowrap">
@@ -767,10 +928,13 @@ export const ProjectCostLinesSection: React.FC<ProjectCostLinesSectionProps> = (
             <tfoot>
               <tr className="border-t-2 border-[#0A0A0A] bg-[#F4F4F4] text-xs font-bold text-[#0A0A0A]">
                 <td colSpan={2} className="px-5 py-3.5">
-                  Итого по команде и накладным ({costLines.length} поз.)
+                  Итого по команде ({costLines.length} поз.)
                 </td>
                 <td className="px-4 py-3.5 text-right font-mono tabular-nums">
                   {formatCurrency(linesSummary.totalBudget)}
+                </td>
+                <td className="px-4 py-3.5 text-right font-mono tabular-nums text-[#2563EB]">
+                  {formatCurrency(linesSummary.totalPayableNow)}
                 </td>
                 <td className="px-4 py-3.5 text-right font-mono tabular-nums text-[#15803D]">
                   {formatCurrency(linesSummary.totalPaid)} ({linesSummary.paidPct}%)

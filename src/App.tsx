@@ -29,11 +29,13 @@ import {
   DirectExpense,
   Project,
   ProjectStatus,
+  StudioExpense,
   StudioSettings,
   TeamMember,
   UserRole,
   WorklogEntry,
 } from './types';
+import { formatCurrency } from './utils/calculations';
 import {
   buildClientShareUrl,
   ClientSnapshot,
@@ -82,6 +84,17 @@ function generateNextProposalNumber(existing: CommercialProposal[]): string {
     }
   }
   return `${prefix}${String(maxSeq + 1).padStart(3, '0')}`;
+}
+
+function isEditableElementFocused(): boolean {
+  if (typeof document === 'undefined') return false;
+  const active = document.activeElement as HTMLElement | null;
+  if (!active) return false;
+  const tag = active.tagName;
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') {
+    return true;
+  }
+  return Boolean(active.isContentEditable);
 }
 
 export default function App() {
@@ -499,17 +512,30 @@ export default function App() {
           } else {
             const safeRemoteData: AppData = {
               ...res.data,
+              settings: {
+                defaultFotLimitPercent: res.data.settings?.defaultFotLimitPercent ?? 45,
+                studioName: res.data.settings?.studioName || 'LIMUR PROJECT',
+                initialCashBalance:
+                  typeof res.data.settings?.initialCashBalance === 'number' &&
+                  Number.isFinite(res.data.settings.initialCashBalance)
+                    ? res.data.settings.initialCashBalance
+                    : 0,
+              },
+              studioExpenses: res.data.studioExpenses ?? [],
               commercialProposals: res.data.commercialProposals ?? [],
             };
             const remoteJson = JSON.stringify(safeRemoteData);
+            const currentJson = JSON.stringify(latestDataRef.current);
             const syncedMeta = saveRemoteSnapshot(safeRemoteData);
-            latestDataRef.current = safeRemoteData;
             lastKnownCloudDataRef.current = safeRemoteData;
             syncMetaRef.current = syncedMeta;
             lastSyncedJsonRef.current = remoteJson;
             restConnectedRef.current = true;
             realtimeAcceptingRef.current = true;
-            setData(safeRemoteData);
+            if (remoteJson !== currentJson && !isEditableElementFocused()) {
+              latestDataRef.current = safeRemoteData;
+              setData(safeRemoteData);
+            }
             setSyncMeta(syncedMeta);
             setLastCloudSnapshotAt(syncedMeta.lastSyncedAt);
             setSyncStatus('online');
@@ -667,13 +693,14 @@ export default function App() {
       (remoteData) => {
         if (!active) return;
 
-        // STRICT BLOCK: never apply incoming cloud data while local changes are pending, syncing, or project modal is open
+        // STRICT BLOCK: never apply incoming cloud data while local changes are pending, syncing, modal is open, or user is editing a form field
         if (
           syncMetaRef.current.hasPendingChanges ||
           loadSyncMeta().hasPendingChanges ||
           isSyncingRef.current ||
           !realtimeAcceptingRef.current ||
-          projectModalOpenRef.current
+          projectModalOpenRef.current ||
+          isEditableElementFocused()
         ) {
           if (projectModalOpenRef.current) {
             deferredReconcileAfterModalRef.current = true;
@@ -683,6 +710,16 @@ export default function App() {
 
         const safeRemoteData: AppData = {
           ...remoteData,
+          settings: {
+            defaultFotLimitPercent: remoteData.settings?.defaultFotLimitPercent ?? 45,
+            studioName: remoteData.settings?.studioName || 'LIMUR PROJECT',
+            initialCashBalance:
+              typeof remoteData.settings?.initialCashBalance === 'number' &&
+              Number.isFinite(remoteData.settings.initialCashBalance)
+                ? remoteData.settings.initialCashBalance
+                : 0,
+          },
+          studioExpenses: remoteData.studioExpenses ?? [],
           commercialProposals: remoteData.commercialProposals ?? [],
         };
         const remoteJson = JSON.stringify(safeRemoteData);
@@ -1170,8 +1207,53 @@ export default function App() {
   };
 
   const handleUpdateSettings = (settings: StudioSettings) => {
-    applyLocalChange((prev) => ({ ...prev, settings }));
+    applyLocalChange((prev) => ({
+      ...prev,
+      settings: {
+        ...prev.settings,
+        ...settings,
+      },
+    }));
     notify(`Лимит ФОТ обновлён: ${settings.defaultFotLimitPercent}%`);
+  };
+
+  const handleUpdateInitialCashBalance = (amount: number) => {
+    const safeAmount = Number.isFinite(amount) ? Math.round(amount) : 0;
+    applyLocalChange((prev) => ({
+      ...prev,
+      settings: {
+        ...prev.settings,
+        initialCashBalance: safeAmount,
+      },
+    }));
+    notify(`Начальный остаток в кассе обновлён: ${formatCurrency(safeAmount)}`);
+  };
+
+  // Studio Other Expenses CRUD (ЗП, налоги и пороги, аренда, сервисы и др.)
+  const handleAddStudioExpense = (expense: StudioExpense) => {
+    applyLocalChange((prev) => ({
+      ...prev,
+      studioExpenses: [expense, ...(prev.studioExpenses ?? [])],
+    }));
+    notify(`Расход студии добавлен: ${expense.title}`);
+  };
+
+  const handleUpdateStudioExpense = (expense: StudioExpense) => {
+    applyLocalChange((prev) => ({
+      ...prev,
+      studioExpenses: (prev.studioExpenses ?? []).map((e) =>
+        e.id === expense.id ? expense : e
+      ),
+    }));
+    notify('Расход студии обновлён');
+  };
+
+  const handleDeleteStudioExpense = (id: string) => {
+    applyLocalChange((prev) => ({
+      ...prev,
+      studioExpenses: (prev.studioExpenses ?? []).filter((e) => e.id !== id),
+    }));
+    notify('Расход студии удалён');
   };
 
   // Worklogs & Expenses CRUD
@@ -1357,6 +1439,10 @@ export default function App() {
               onCopyClientLink={(p) => handleCopyClientLink(p)}
               onUpdateProjectStatus={handleQuickStatusChange}
               onOpenBackup={() => setBackupModalOpen(true)}
+              onUpdateInitialCashBalance={handleUpdateInitialCashBalance}
+              onAddStudioExpense={handleAddStudioExpense}
+              onUpdateStudioExpense={handleUpdateStudioExpense}
+              onDeleteStudioExpense={handleDeleteStudioExpense}
             />
           ) : activeTab === 'worklog' ? (
             <WorklogSection
@@ -1367,6 +1453,9 @@ export default function App() {
               onAddExpense={handleAddExpense}
               onUpdateExpense={handleUpdateExpense}
               onDeleteExpense={handleDeleteExpense}
+              onAddStudioExpense={handleAddStudioExpense}
+              onUpdateStudioExpense={handleUpdateStudioExpense}
+              onDeleteStudioExpense={handleDeleteStudioExpense}
             />
           ) : (
             <TeamView
@@ -1401,6 +1490,7 @@ export default function App() {
           onImport={(imported) => {
             applyLocalChange({
               ...imported,
+              studioExpenses: imported.studioExpenses ?? [],
               commercialProposals: imported.commercialProposals ?? [],
             });
             setSelectedProjectId(null);

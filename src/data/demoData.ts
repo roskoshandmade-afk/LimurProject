@@ -342,6 +342,7 @@ export function createDemoData(): AppData {
         payMode: 'piecework',
         budgetAmount: 50000,
         paidAmount: 35000,
+        paidDate: getRelativeDate(-15),
         note: 'Планировочное решение, ТЗ, коллажи, авторский контроль',
       },
       {
@@ -352,6 +353,7 @@ export function createDemoData(): AppData {
         payMode: 'piecework',
         budgetAmount: 40000,
         paidAmount: 40000,
+        paidDate: getRelativeDate(-4),
         note: 'Старт-визы кухни/с/у + 3D всех помещений',
       },
       {
@@ -362,6 +364,7 @@ export function createDemoData(): AppData {
         payMode: 'piecework',
         budgetAmount: 50000,
         paidAmount: 20000,
+        paidDate: getRelativeDate(-2),
         note: 'Полный комплект рабочей документации (139 м²)',
       },
       {
@@ -372,6 +375,7 @@ export function createDemoData(): AppData {
         payMode: 'piecework',
         budgetAmount: 10000,
         paidAmount: 10000,
+        paidDate: getRelativeDate(-44),
         note: 'Лазерный обмер и обмерный план DWG/PDF',
       },
       {
@@ -381,6 +385,7 @@ export function createDemoData(): AppData {
         payMode: 'overhead',
         budgetAmount: 10000,
         paidAmount: 4500,
+        paidDate: getRelativeDate(-3),
         note: 'Выезды в салоны, бензин, печать альбома (2 экз.)',
       },
     ],
@@ -608,6 +613,7 @@ export function createDemoData(): AppData {
         payMode: 'piecework',
         budgetAmount: 40000,
         paidAmount: 40000,
+        paidDate: getRelativeDate(-8),
         note: '3D-визуализация ресепшн, опенспейс и переговорных',
       },
       {
@@ -618,6 +624,7 @@ export function createDemoData(): AppData {
         payMode: 'piecework',
         budgetAmount: 74500,
         paidAmount: 40000,
+        paidDate: getRelativeDate(-5),
         note: 'Рабочая документация офиса 298 м² (250 ₽/м²)',
       },
       {
@@ -628,6 +635,7 @@ export function createDemoData(): AppData {
         payMode: 'piecework',
         budgetAmount: 5000,
         paidAmount: 5000,
+        paidDate: getRelativeDate(-52),
         note: 'Обмеры и сверка с планом БТИ',
       },
       {
@@ -637,6 +645,7 @@ export function createDemoData(): AppData {
         payMode: 'overhead',
         budgetAmount: 10000,
         paidAmount: 6000,
+        paidDate: getRelativeDate(-4),
         note: 'Выезды на объект, печать 2 альбомов А3',
       },
     ],
@@ -826,6 +835,7 @@ export function createDemoData(): AppData {
         payMode: 'piecework',
         budgetAmount: 22000,
         paidAmount: 11000,
+        paidDate: getRelativeDate(-12),
         note: 'Планировка, мудборды и ведение объекта 58 м²',
       },
       {
@@ -836,6 +846,7 @@ export function createDemoData(): AppData {
         payMode: 'piecework',
         budgetAmount: 18000,
         paidAmount: 18000,
+        paidDate: getRelativeDate(-3),
         note: 'Визы кухни, с/у и спальни (совмещение ролей)',
       },
       {
@@ -856,6 +867,7 @@ export function createDemoData(): AppData {
         payMode: 'piecework',
         budgetAmount: 5000,
         paidAmount: 5000,
+        paidDate: getRelativeDate(-19),
         note: 'Лазерный обмер 58 м²',
       },
       {
@@ -865,6 +877,7 @@ export function createDemoData(): AppData {
         payMode: 'overhead',
         budgetAmount: 5000,
         paidAmount: 1500,
+        paidDate: getRelativeDate(-6),
         note: 'Печать альбома и дорога',
       },
     ],
@@ -997,11 +1010,13 @@ export function createDemoData(): AppData {
     settings: {
       defaultFotLimitPercent: DEFAULT_FOT_LIMIT_PERCENT,
       studioName: 'LIMUR PROJECT',
+      initialCashBalance: 0,
     },
     team: DEFAULT_TEAM,
     projects: [projectLazurny, projectSever, projectScandinavia],
     worklogs: [],
     expenses: [],
+    studioExpenses: [],
     commercialProposals: [
       {
         id: 'kp_demo_001',
@@ -1047,11 +1062,13 @@ export function createEmptyData(): AppData {
     settings: {
       defaultFotLimitPercent: DEFAULT_FOT_LIMIT_PERCENT,
       studioName: 'LIMUR PROJECT',
+      initialCashBalance: 0,
     },
     team: DEFAULT_TEAM,
     projects: [],
     worklogs: [],
     expenses: [],
+    studioExpenses: [],
     commercialProposals: [],
   };
 }

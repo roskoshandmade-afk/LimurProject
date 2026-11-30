@@ -3,8 +3,10 @@ import { createClient, SupabaseClient } from '@supabase/supabase-js';
 declare const __LIMUR_SUPABASE_URL__: string | undefined;
 declare const __LIMUR_SUPABASE_ANON_KEY__: string | undefined;
 
-const FALLBACK_SUPABASE_URL = 'https://iufvrdvwrcwyfokdvpeb.supabase.co';
-const FALLBACK_SUPABASE_ANON_KEY = 'sb_publishable_7lVcUR1YgUpediExSLBa1w_beRAcd4f';
+export const DEFAULT_SUPABASE_URL = 'https://iufvrdvwrcwyfokdvpeb.supabase.co';
+export const DEFAULT_SUPABASE_ANON_KEY =
+  'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Iml1ZnZyZHZ3cmN3eWZva2R2cGViIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTUzNjkyMDEsImV4cCI6MjExMDk0NTIwMX0.UMOLSYGZcx3V4RrQz4WMd4e1Mn9rFLakGVhS06mELg4';
+export const BACKUP_PUBLISHABLE_KEY = 'sb_publishable_7lVcUR1YgUpediExSLBa1w_beRAcd4f';
 
 export const SUPABASE_CONFIG_STORAGE_KEY = 'limur_supabase_config_v1';
 
@@ -20,32 +22,104 @@ function readNonEmpty(value: unknown): string {
   return typeof value === 'string' ? value.trim() : '';
 }
 
+export function normalizeSupabaseUrl(rawUrl: string): string {
+  if (!rawUrl || typeof rawUrl !== 'string') return '';
+  return rawUrl.trim().replace(/\/rest\/v1\/?$/i, '').replace(/\/+$/, '');
+}
+
+function isValidSupabaseUrl(url: string): boolean {
+  const clean = normalizeSupabaseUrl(url);
+  if (!clean) return false;
+  const lower = clean.toLowerCase();
+  if (
+    lower.includes('your-project') ||
+    lower.includes('your_project') ||
+    lower.includes('example.com') ||
+    lower.includes('placeholder')
+  ) {
+    return false;
+  }
+  try {
+    const parsed = new URL(clean);
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:';
+  } catch {
+    return false;
+  }
+}
+
+function isValidSupabaseKey(key: string): boolean {
+  const clean = key.trim();
+  if (!clean || clean.length < 15) return false;
+  const lower = clean.toLowerCase();
+  if (
+    lower.startsWith('sb_secret_') ||
+    lower.includes('your-anon-key') ||
+    lower.includes('your_key') ||
+    lower.includes('placeholder')
+  ) {
+    return false;
+  }
+  return true;
+}
+
+function isPublishableKey(key: string): boolean {
+  return key.trim().toLowerCase().startsWith('sb_publishable_');
+}
+
 function readCustomConfigFromStorage(): { url: string; anonKey: string } | null {
   try {
     if (typeof window === 'undefined' || !window.localStorage) return null;
     const raw = window.localStorage.getItem(SUPABASE_CONFIG_STORAGE_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as { url?: unknown; anonKey?: unknown };
-    const url = readNonEmpty(parsed.url);
+    const rawUrl = readNonEmpty(parsed.url);
     const anonKey = readNonEmpty(parsed.anonKey);
-    if (!url || !anonKey) return null;
+    const url = normalizeSupabaseUrl(rawUrl);
+
+    if (!isValidSupabaseUrl(url) || !isValidSupabaseKey(anonKey)) {
+      window.localStorage.removeItem(SUPABASE_CONFIG_STORAGE_KEY);
+      return null;
+    }
+
+    // Prefer the working JWT anon key if localStorage kept an older sb_publishable_ override for this project
+    if (url === DEFAULT_SUPABASE_URL && isPublishableKey(anonKey)) {
+      window.localStorage.removeItem(SUPABASE_CONFIG_STORAGE_KEY);
+      return null;
+    }
+
     return { url, anonKey };
   } catch {
     return null;
   }
 }
 
-export function getBuildSupabaseConfig(): { url: string; anonKey: string; source: 'env' | 'default' } {
-  const envUrl =
+export function getBuildSupabaseConfig(): {
+  url: string;
+  anonKey: string;
+  source: 'env' | 'default';
+} {
+  const rawEnvUrl =
     readNonEmpty(import.meta.env.VITE_SUPABASE_URL) ||
     readNonEmpty(typeof __LIMUR_SUPABASE_URL__ !== 'undefined' ? __LIMUR_SUPABASE_URL__ : '');
-  const envKey =
+  const rawEnvKey =
     readNonEmpty(import.meta.env.VITE_SUPABASE_ANON_KEY) ||
+    readNonEmpty(import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY) ||
     readNonEmpty(typeof __LIMUR_SUPABASE_ANON_KEY__ !== 'undefined' ? __LIMUR_SUPABASE_ANON_KEY__ : '');
 
+  const envUrl = isValidSupabaseUrl(rawEnvUrl) ? normalizeSupabaseUrl(rawEnvUrl) : '';
+  const envKey = isValidSupabaseKey(rawEnvKey) ? rawEnvKey : '';
+
   if (envUrl && envKey) {
+    // If env points to this project with an outdated publishable key, prefer the working JWT anon key
+    if (envUrl === DEFAULT_SUPABASE_URL && isPublishableKey(envKey)) {
+      return {
+        url: DEFAULT_SUPABASE_URL,
+        anonKey: DEFAULT_SUPABASE_ANON_KEY,
+        source: 'default',
+      };
+    }
     const isDefault =
-      envUrl === FALLBACK_SUPABASE_URL && envKey === FALLBACK_SUPABASE_ANON_KEY;
+      envUrl === DEFAULT_SUPABASE_URL && envKey === DEFAULT_SUPABASE_ANON_KEY;
     return {
       url: envUrl,
       anonKey: envKey,
@@ -54,8 +128,8 @@ export function getBuildSupabaseConfig(): { url: string; anonKey: string; source
   }
 
   return {
-    url: envUrl || FALLBACK_SUPABASE_URL,
-    anonKey: envKey || FALLBACK_SUPABASE_ANON_KEY,
+    url: envUrl || DEFAULT_SUPABASE_URL,
+    anonKey: envKey || DEFAULT_SUPABASE_ANON_KEY,
     source: 'default',
   };
 }
@@ -72,10 +146,6 @@ export function getActiveSupabaseConfig(): SupabaseConfig {
   return getBuildSupabaseConfig();
 }
 
-export function normalizeSupabaseUrl(rawUrl: string): string {
-  return rawUrl.trim().replace(/\/+$/, '');
-}
-
 export function createSupabaseClientForConfig(
   url: string,
   anonKey: string
@@ -84,17 +154,12 @@ export function createSupabaseClientForConfig(
     const cleanUrl = normalizeSupabaseUrl(url);
     const cleanKey = anonKey.trim();
 
-    if (!cleanUrl || !cleanKey) {
-      console.error('[LIMUR PROJECT][Supabase] Missing Project URL or Anon Key.', {
+    if (!isValidSupabaseUrl(cleanUrl) || !isValidSupabaseKey(cleanKey)) {
+      console.error('[LIMUR PROJECT][Supabase] Invalid or missing Project URL / Anon Key.', {
         hasUrl: Boolean(cleanUrl),
         hasAnonKey: Boolean(cleanKey),
       });
       return null;
-    }
-
-    const parsed = new URL(cleanUrl);
-    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
-      throw new Error(`Unsupported URL protocol: ${parsed.protocol}`);
     }
 
     return createClient(cleanUrl, cleanKey, {
@@ -126,6 +191,38 @@ export function reinitializeSupabaseClient(): SupabaseClient | null {
 }
 
 export function getSupabaseClient(): SupabaseClient | null {
+  if (!supabase) {
+    return reinitializeSupabaseClient();
+  }
+  return supabase;
+}
+
+/**
+ * Automatically clears a stale/invalid custom override (e.g. sb_publishable_... causing HTTP 401)
+ * and switches the active client to the working default JWT anon key.
+ * Returns the recovered client if a fallback was performed, or null if already using default.
+ */
+export function recoverFromInvalidApiKey(): SupabaseClient | null {
+  const current = getActiveSupabaseConfig();
+  const alreadyUsingDefaultJwt =
+    current.url === DEFAULT_SUPABASE_URL && current.anonKey === DEFAULT_SUPABASE_ANON_KEY;
+
+  if (alreadyUsingDefaultJwt) {
+    return null;
+  }
+
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      window.localStorage.removeItem(SUPABASE_CONFIG_STORAGE_KEY);
+    }
+  } catch {
+    // Ignore storage removal errors
+  }
+
+  console.warn(
+    '[LIMUR PROJECT][Supabase] Cleared invalid API key override and switched to default JWT anon key.'
+  );
+  supabase = createSupabaseClientForConfig(DEFAULT_SUPABASE_URL, DEFAULT_SUPABASE_ANON_KEY);
   return supabase;
 }
 
@@ -138,7 +235,10 @@ export function saveCustomSupabaseConfig(url: string, anonKey: string): Supabase
       JSON.stringify({ url: cleanUrl, anonKey: cleanKey })
     );
   } catch (err) {
-    console.error('[LIMUR PROJECT][Supabase] Failed to persist custom config in localStorage:', err);
+    console.error(
+      '[LIMUR PROJECT][Supabase] Failed to persist custom config in localStorage:',
+      err
+    );
   }
   return reinitializeSupabaseClient();
 }

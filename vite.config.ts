@@ -5,14 +5,51 @@ import path from 'path';
 import {defineConfig, loadEnv} from 'vite';
 
 const DEFAULT_SUPABASE_URL = 'https://iufvrdvwrcwyfokdvpeb.supabase.co';
-const DEFAULT_SUPABASE_ANON_KEY = 'sb_publishable_7lVcUR1YgUpediExSLBa1w_beRAcd4f';
+const DEFAULT_SUPABASE_ANON_KEY =
+  'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Iml1ZnZyZHZ3cmN3eWZva2R2cGViIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTUzNjkyMDEsImV4cCI6MjExMDk0NTIwMX0.UMOLSYGZcx3V4RrQz4WMd4e1Mn9rFLakGVhS06mELg4';
+
+function normalizeUrl(raw: string): string {
+  const cleaned = raw.trim().replace(/\/rest\/v1\/?$/i, '').replace(/\/+$/, '');
+  const lower = cleaned.toLowerCase();
+  if (
+    !cleaned ||
+    lower.includes('your-project') ||
+    lower.includes('your_project') ||
+    lower.includes('placeholder') ||
+    lower.includes('example.com')
+  ) {
+    return DEFAULT_SUPABASE_URL;
+  }
+  return cleaned;
+}
+
+function resolvePublicKey(raw: string): string {
+  const cleaned = raw.trim();
+  const lower = cleaned.toLowerCase();
+  if (
+    !cleaned ||
+    cleaned.length < 15 ||
+    lower.startsWith('sb_secret_') ||
+    lower.includes('your-anon-key') ||
+    lower.includes('your_key') ||
+    lower.includes('placeholder')
+  ) {
+    return DEFAULT_SUPABASE_ANON_KEY;
+  }
+  return cleaned;
+}
 
 export default defineConfig(({mode}) => {
   const env = loadEnv(mode, process.cwd(), '');
-  const supabaseUrl =
-    (env.VITE_SUPABASE_URL || env.SUPABASE_URL || DEFAULT_SUPABASE_URL).trim();
-  const supabaseAnonKey =
-    (env.VITE_SUPABASE_ANON_KEY || env.SUPABASE_ANON_KEY || DEFAULT_SUPABASE_ANON_KEY).trim();
+  const supabaseUrl = normalizeUrl(
+    env.VITE_SUPABASE_URL || env.SUPABASE_URL || DEFAULT_SUPABASE_URL
+  );
+  const supabaseAnonKey = resolvePublicKey(
+    env.VITE_SUPABASE_ANON_KEY ||
+      env.SUPABASE_ANON_KEY ||
+      env.VITE_SUPABASE_PUBLISHABLE_KEY ||
+      DEFAULT_SUPABASE_ANON_KEY
+  );
 
   return {
     base: '/LimurProject/',

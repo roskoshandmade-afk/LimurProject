@@ -1,14 +1,26 @@
 import {
   AppData,
+  CashLedgerEntry,
   CostBreakdownItem,
   CostRoleGroup,
+  MonthlyCashReconciliation,
   Project,
   ProjectCostLine,
   ProjectCostRole,
   ProjectFinanceSummary,
   RiskItem,
   SalaryAllocationDetail,
+  StudioExpenseCategory,
 } from '../types';
+
+export const STUDIO_EXPENSE_CATEGORIES: StudioExpenseCategory[] = [
+  'Зарплаты (ЗП)',
+  'Налоги и пороги',
+  'Аренда и офис',
+  'Сервисы и ПО',
+  'Маркетинг',
+  'Прочие расходы студии',
+];
 
 export function formatCurrency(value: number): string {
   const rounded = Math.round(value);
@@ -70,6 +82,14 @@ export function getCurrentMonthIso(): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
 }
 
+export function shiftMonthIso(monthIso: string, deltaMonths: number): string {
+  const [yStr, mStr] = (monthIso || getCurrentMonthIso()).split('-');
+  const y = Number(yStr) || new Date().getFullYear();
+  const m = (Number(mStr) || new Date().getMonth() + 1) - 1;
+  const next = new Date(y, m + deltaMonths, 1);
+  return `${next.getFullYear()}-${String(next.getMonth() + 1).padStart(2, '0')}`;
+}
+
 export function getProjectProgress(project: Project): number {
   if (!project.workStages.length) return 0;
   const sum = project.workStages.reduce((acc, s) => acc + (s.progress || 0), 0);
@@ -106,6 +126,20 @@ export function getCostLineEffectiveBudget(line: ProjectCostLine): number {
     return Math.round(salary * (worked / capacity));
   }
   return Math.max(0, Number(line.budgetAmount) || 0);
+}
+
+export function getCostLineEffectivePayableNow(line: ProjectCostLine, projectPaidPercent = 0): number {
+  const effBudget = getCostLineEffectiveBudget(line);
+  const paid = Math.min(effBudget, Math.max(0, Number(line.paidAmount) || 0));
+  if (
+    typeof line.payableNowAmount === 'number' &&
+    Number.isFinite(line.payableNowAmount)
+  ) {
+    return Math.max(paid, Math.min(effBudget, Math.max(0, line.payableNowAmount)));
+  }
+  const clampedPaidPct = Math.max(0, Math.min(100, projectPaidPercent));
+  const proportional = Math.round(effBudget * (clampedPaidPct / 100));
+  return Math.max(paid, Math.min(effBudget, proportional));
 }
 
 /**
@@ -212,11 +246,14 @@ export function calculateProjectFinance(data: AppData, project: Project): Projec
 
   // 4. Project-level Cost Lines (Команда и затраты объекта: совмещение ролей, сдельщики, окладники, накладные)
   let costLinesPaidTotal = 0;
+  let costLinesPayableNowTotal = 0;
   const costLines = Array.isArray(project.costLines) ? project.costLines : [];
   for (const line of costLines) {
     const effBudget = getCostLineEffectiveBudget(line);
     const paid = Math.min(effBudget, Math.max(0, Number(line.paidAmount) || 0));
+    const payableNow = getCostLineEffectivePayableNow(line, paidPercent);
     costLinesPaidTotal += paid;
+    costLinesPayableNowTotal += payableNow;
 
     const group = mapCostRoleToGroup(line.role);
     if (effBudget > 0) {
@@ -240,10 +277,13 @@ export function calculateProjectFinance(data: AppData, project: Project): Projec
 
   const fotTotal = allocatedSalaryTotal + pieceworkTotal;
   const totalCosts = fotTotal + directExpensesTotal;
+  const totalPayableNow = costLinesPayableNowTotal + journalCostsTotal;
   const totalCostsPaid = costLinesPaidTotal + journalCostsTotal;
+  const totalPayableNowRemaining = Math.max(0, totalPayableNow - totalCostsPaid);
+  const futurePlannedCosts = Math.max(0, totalCosts - totalPayableNow);
   const totalCostsRemaining = Math.max(0, totalCosts - totalCostsPaid);
 
-  const netBalanceFromPaid = paidTotal - totalCosts;
+  const netBalanceFromPaid = paidTotal - totalPayableNow;
   const projectedMarginAmount = contractTotal - totalCosts;
   const projectedMarginPercent =
     contractTotal > 0 ? (projectedMarginAmount / contractTotal) * 100 : 0;
@@ -283,6 +323,9 @@ export function calculateProjectFinance(data: AppData, project: Project): Projec
     fotTotal,
     directExpensesTotal,
     totalCosts,
+    totalPayableNow,
+    totalPayableNowRemaining,
+    futurePlannedCosts,
     totalCostsPaid,
     totalCostsRemaining,
     netBalanceFromPaid,
@@ -353,11 +396,17 @@ export interface StudioPulseSummary {
   totalPaid: number;
   totalReceivables: number;
   totalCosts: number;
+  totalPayableNow: number;
+  totalCostsPaid: number;
+  futurePlannedCosts: number;
   totalAllocatedSalary: number;
   totalPiecework: number;
   totalDirectExpenses: number;
   totalFot: number;
   cashBalance: number;
+  initialCashBalance: number;
+  totalStudioExpenses: number;
+  cashOnHandToday: number;
   totalMargin: number;
   averageMarginPercent: number;
   activeProjectsCount: number;
@@ -374,6 +423,243 @@ export interface StudioPulseSummary {
   projectRiskReasons: Record<string, string[]>;
 }
 
+/**
+ * Computes studio cash on hand today (starting from initialCashBalance) and a strict
+ * monthly Debit / Credit reconciliation ledger for the selected YYYY-MM month.
+ */
+export function calculateStudioCashAndMonthlyLedger(
+  data: AppData,
+  selectedMonthIso?: string
+): MonthlyCashReconciliation {
+  const todayIso = getTodayIso();
+  const monthIso =
+    selectedMonthIso && /^\d{4}-\d{2}$/.test(selectedMonthIso)
+      ? selectedMonthIso
+      : getCurrentMonthIso();
+  const monthStart = `${monthIso}-01`;
+
+  const initialCashBalance =
+    typeof data.settings?.initialCashBalance === 'number' &&
+    Number.isFinite(data.settings.initialCashBalance)
+      ? data.settings.initialCashBalance
+      : 0;
+
+  const projectMap = new Map(data.projects.map((p) => [p.id, p]));
+  const memberMap = new Map(data.team.map((m) => [m.id, m]));
+  const entries: CashLedgerEntry[] = [];
+
+  // 1. Incoming client payments (Дебет)
+  for (const project of data.projects) {
+    for (const ps of project.paymentStages) {
+      const amount = Math.max(0, Number(ps.amount) || 0);
+      if (!ps.isPaid || amount <= 0) continue;
+      const explicitDate = (ps.paidDate || '').trim();
+      const effectiveDate =
+        explicitDate || (ps.dueDate || '').trim() || (project.startDate || '').trim();
+      entries.push({
+        id: `pay_${project.id}_${ps.id}`,
+        date: effectiveDate,
+        isDateEstimated: !explicitDate,
+        direction: 'debit',
+        sourceType: 'client_payment',
+        category: 'Поступление по КП',
+        title: project.name,
+        subtitle: ps.title,
+        projectId: project.id,
+        amount,
+      });
+    }
+
+    // 2. Paid project team & overhead cost lines (Кредит — проекты)
+    const costLines = Array.isArray(project.costLines) ? project.costLines : [];
+    for (const line of costLines) {
+      const effBudget = getCostLineEffectiveBudget(line);
+      const paid = Math.min(effBudget, Math.max(0, Number(line.paidAmount) || 0));
+      if (paid <= 0) continue;
+      const explicitDate = (line.paidDate || '').trim();
+      const effectiveDate = explicitDate || (project.startDate || '').trim();
+      entries.push({
+        id: `cl_${project.id}_${line.id}`,
+        date: effectiveDate,
+        isDateEstimated: !explicitDate,
+        direction: 'credit',
+        sourceType: 'project_cost_line',
+        category:
+          line.payMode === 'overhead' || line.role === 'Бензин и печать альбомов'
+            ? 'Накладные объекта'
+            : 'Выплата команде',
+        title: `${project.name} · ${line.role}`,
+        subtitle: [line.assigneeName, line.note].filter(Boolean).join(' — '),
+        projectId: project.id,
+        amount: paid,
+      });
+    }
+  }
+
+  // 3. Direct project expenses from journal (Кредит — проекты)
+  for (const exp of data.expenses) {
+    const amount = Math.max(0, Number(exp.amount) || 0);
+    if (amount <= 0) continue;
+    const projectName = projectMap.get(exp.projectId)?.name || 'Объект';
+    entries.push({
+      id: `exp_${exp.id}`,
+      date: (exp.date || '').trim(),
+      direction: 'credit',
+      sourceType: 'direct_expense',
+      category: exp.category,
+      title: `${projectName} · ${exp.category}`,
+      subtitle: exp.comment || undefined,
+      projectId: exp.projectId,
+      amount,
+    });
+  }
+
+  // 4. Piecework payouts logged in worklog journal (Кредит — проекты)
+  for (const wl of data.worklogs) {
+    const amount = Math.max(0, Number(wl.pieceworkAmount) || 0);
+    if (amount <= 0) continue;
+    const explicitDate = (wl.date || '').trim();
+    const effectiveDate = explicitDate || (wl.month ? `${wl.month}-01` : '');
+    const projectName = projectMap.get(wl.projectId)?.name || 'Объект';
+    const member = memberMap.get(wl.memberId);
+    entries.push({
+      id: `wl_${wl.id}`,
+      date: effectiveDate,
+      isDateEstimated: !explicitDate,
+      direction: 'credit',
+      sourceType: 'worklog_piecework',
+      category: 'Сдельная (журнал)',
+      title: `${projectName} · ${member?.roleTitle || 'Сотрудник'}`,
+      subtitle: wl.comment || undefined,
+      projectId: wl.projectId,
+      amount,
+    });
+  }
+
+  // 5. Studio-level other expenses: ЗП, налоги и пороги, аренда, сервисы и др. (Кредит — студия)
+  const studioExpenses = Array.isArray(data.studioExpenses) ? data.studioExpenses : [];
+  for (const se of studioExpenses) {
+    const amount = Math.max(0, Number(se.amount) || 0);
+    if (amount <= 0) continue;
+    entries.push({
+      id: `se_${se.id}`,
+      date: (se.date || '').trim(),
+      direction: 'credit',
+      sourceType: 'studio_expense',
+      category: se.category,
+      title: se.title.trim() || se.category,
+      subtitle: se.comment?.trim() || undefined,
+      amount,
+    });
+  }
+
+  // Aggregate cash up to today (inclusive) + selected month debit/credit
+  let totalDebitToDate = 0;
+  let totalProjectCreditToDate = 0;
+  let totalStudioCreditToDate = 0;
+  let futureEntriesCount = 0;
+
+  let priorDebit = 0;
+  let priorCredit = 0;
+  let monthDebit = 0;
+  let monthCreditProjects = 0;
+  let monthCreditStudio = 0;
+  const monthEntries: CashLedgerEntry[] = [];
+  const monthSet = new Set<string>([getCurrentMonthIso(), monthIso]);
+
+  const studioCatMap = new Map<StudioExpenseCategory, { amount: number; count: number }>();
+
+  for (const entry of entries) {
+    if (entry.date && entry.date.length >= 7) {
+      monthSet.add(entry.date.slice(0, 7));
+    }
+
+    // Cumulative up to today (undated confirmed entries also count toward today's balance)
+    if (!entry.date || entry.date <= todayIso) {
+      if (entry.direction === 'debit') {
+        totalDebitToDate += entry.amount;
+      } else if (entry.sourceType === 'studio_expense') {
+        totalStudioCreditToDate += entry.amount;
+      } else {
+        totalProjectCreditToDate += entry.amount;
+      }
+    } else {
+      futureEntriesCount += 1;
+    }
+
+    // Monthly reconciliation buckets
+    if (entry.date && entry.date.startsWith(monthIso)) {
+      monthEntries.push(entry);
+      if (entry.direction === 'debit') {
+        monthDebit += entry.amount;
+      } else if (entry.sourceType === 'studio_expense') {
+        monthCreditStudio += entry.amount;
+        const cat = entry.category as StudioExpenseCategory;
+        const curr = studioCatMap.get(cat) || { amount: 0, count: 0 };
+        curr.amount += entry.amount;
+        curr.count += 1;
+        studioCatMap.set(cat, curr);
+      } else {
+        monthCreditProjects += entry.amount;
+      }
+    } else if (!entry.date || entry.date < monthStart) {
+      if (entry.direction === 'debit') {
+        priorDebit += entry.amount;
+      } else {
+        priorCredit += entry.amount;
+      }
+    }
+  }
+
+  monthEntries.sort((a, b) => {
+    const dateCmp = (b.date || '').localeCompare(a.date || '');
+    if (dateCmp !== 0) return dateCmp;
+    if (a.direction !== b.direction) return a.direction === 'debit' ? -1 : 1;
+    return b.amount - a.amount;
+  });
+
+  const totalCreditToDate = totalProjectCreditToDate + totalStudioCreditToDate;
+  const cashOnHandToday = initialCashBalance + totalDebitToDate - totalCreditToDate;
+
+  const openingBalanceMonth = initialCashBalance + priorDebit - priorCredit;
+  const monthCreditTotal = monthCreditProjects + monthCreditStudio;
+  const monthNet = monthDebit - monthCreditTotal;
+  const closingBalanceMonth = openingBalanceMonth + monthNet;
+
+  const studioExpensesByCategory = STUDIO_EXPENSE_CATEGORIES.map((category) => {
+    const stats = studioCatMap.get(category);
+    return {
+      category,
+      amount: stats?.amount || 0,
+      count: stats?.count || 0,
+    };
+  }).filter((item) => item.amount > 0);
+
+  const availableMonths = Array.from(monthSet).sort((a, b) => b.localeCompare(a));
+
+  return {
+    monthIso,
+    todayIso,
+    initialCashBalance,
+    totalDebitToDate,
+    totalProjectCreditToDate,
+    totalStudioCreditToDate,
+    totalCreditToDate,
+    cashOnHandToday,
+    futureEntriesCount,
+    openingBalanceMonth,
+    monthDebit,
+    monthCreditProjects,
+    monthCreditStudio,
+    monthCreditTotal,
+    monthNet,
+    closingBalanceMonth,
+    monthEntries,
+    studioExpensesByCategory,
+    availableMonths,
+  };
+}
+
 export function calculateStudioPulse(data: AppData): StudioPulseSummary {
   const today = getTodayIso();
   const currMonth = getCurrentMonthIso();
@@ -382,6 +668,9 @@ export function calculateStudioPulse(data: AppData): StudioPulseSummary {
   let totalPaid = 0;
   let totalReceivables = 0;
   let totalCosts = 0;
+  let totalPayableNow = 0;
+  let totalCostsPaid = 0;
+  let futurePlannedCosts = 0;
   let totalAllocatedSalary = 0;
   let totalPiecework = 0;
   let totalDirectExpenses = 0;
@@ -426,6 +715,9 @@ export function calculateStudioPulse(data: AppData): StudioPulseSummary {
     totalPaid += fin.paidTotal;
     totalReceivables += fin.remainingTotal;
     totalCosts += fin.totalCosts;
+    totalPayableNow += fin.totalPayableNow;
+    totalCostsPaid += fin.totalCostsPaid;
+    futurePlannedCosts += fin.futurePlannedCosts;
     totalAllocatedSalary += fin.allocatedSalaryTotal;
     totalPiecework += fin.pieceworkTotal;
     totalDirectExpenses += fin.directExpensesTotal;
@@ -477,7 +769,7 @@ export function calculateStudioPulse(data: AppData): StudioPulseSummary {
         category: 'salary',
         projectId: project.id,
         title: `Кассовый разрыв по проекту: ${project.name}`,
-        detail: `Накопленные расходы (${formatCurrency(fin.totalCosts)}) выше оплаченных клиентом этапов (${formatCurrency(fin.paidTotal)}).`,
+        detail: `Текущие обязательства к оплате (${formatCurrency(fin.totalPayableNow)}) выше оплаченных клиентом этапов (${formatCurrency(fin.paidTotal)}).`,
       });
     }
 
@@ -603,7 +895,9 @@ export function calculateStudioPulse(data: AppData): StudioPulseSummary {
 
   const riskProjectsCount = Object.values(projectAtRisk).filter(Boolean).length;
   const totalOutflow = totalCosts + unallocatedCurrentMonthSalary;
-  const cashBalance = totalPaid - totalOutflow;
+  const currentCashOutflow = totalPayableNow + unallocatedCurrentMonthSalary;
+  const cashBalance = totalPaid - currentCashOutflow;
+  const cashLedger = calculateStudioCashAndMonthlyLedger(data);
   const totalMargin = totalContract - totalOutflow;
   const averageMarginPercent = totalContract > 0 ? (totalMargin / totalContract) * 100 : 0;
 
@@ -612,11 +906,17 @@ export function calculateStudioPulse(data: AppData): StudioPulseSummary {
     totalPaid,
     totalReceivables,
     totalCosts,
+    totalPayableNow,
+    totalCostsPaid,
+    futurePlannedCosts,
     totalAllocatedSalary,
     totalPiecework,
     totalDirectExpenses,
     totalFot,
     cashBalance,
+    initialCashBalance: cashLedger.initialCashBalance,
+    totalStudioExpenses: cashLedger.totalStudioCreditToDate,
+    cashOnHandToday: cashLedger.cashOnHandToday,
     totalMargin,
     averageMarginPercent,
     activeProjectsCount,

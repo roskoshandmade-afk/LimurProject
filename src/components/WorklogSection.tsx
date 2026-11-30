@@ -5,9 +5,12 @@ import {
   AppData,
   DirectExpense,
   ExpenseCategory,
+  StudioExpense,
+  StudioExpenseCategory,
   WorklogEntry,
 } from '../types';
 import {
+  STUDIO_EXPENSE_CATEGORIES,
   formatCurrency,
   formatDate,
   formatMonthLabel,
@@ -25,6 +28,9 @@ interface WorklogSectionProps {
   onAddExpense: (expense: DirectExpense) => void;
   onUpdateExpense: (expense: DirectExpense) => void;
   onDeleteExpense: (id: string) => void;
+  onAddStudioExpense?: (expense: StudioExpense) => void;
+  onUpdateStudioExpense?: (expense: StudioExpense) => void;
+  onDeleteStudioExpense?: (id: string) => void;
 }
 
 const EXPENSE_CATEGORIES: ExpenseCategory[] = [
@@ -43,8 +49,13 @@ export const WorklogSection: React.FC<WorklogSectionProps> = ({
   onAddExpense,
   onUpdateExpense,
   onDeleteExpense,
+  onAddStudioExpense,
+  onUpdateStudioExpense,
+  onDeleteStudioExpense,
 }) => {
-  const [subTab, setSubTab] = useState<'worklog' | 'expenses'>('worklog');
+  const canManageStudioExpenses =
+    !fixedProjectId && Boolean(onAddStudioExpense && onUpdateStudioExpense && onDeleteStudioExpense);
+  const [subTab, setSubTab] = useState<'worklog' | 'expenses' | 'studio'>('worklog');
   const [filterProjectId, setFilterProjectId] = useState<string>(fixedProjectId || 'all');
   const [filterMonth, setFilterMonth] = useState<string>('all');
 
@@ -69,6 +80,16 @@ export const WorklogSection: React.FC<WorklogSectionProps> = ({
   const [expAmount, setExpAmount] = useState('');
   const [expComment, setExpComment] = useState('');
 
+  // Studio Expense Form State
+  const [showStudioExpForm, setShowStudioExpForm] = useState(false);
+  const [editingStudioExpId, setEditingStudioExpId] = useState<string | null>(null);
+  const [studioExpDate, setStudioExpDate] = useState(getTodayIso());
+  const [studioExpCategory, setStudioExpCategory] =
+    useState<StudioExpenseCategory>('Зарплаты (ЗП)');
+  const [studioExpTitle, setStudioExpTitle] = useState('');
+  const [studioExpAmount, setStudioExpAmount] = useState('');
+  const [studioExpComment, setStudioExpComment] = useState('');
+
   const projectMap = useMemo(() => new Map(data.projects.map((p) => [p.id, p])), [data.projects]);
   const memberMap = useMemo(() => new Map(data.team.map((m) => [m.id, m])), [data.team]);
 
@@ -77,9 +98,13 @@ export const WorklogSection: React.FC<WorklogSectionProps> = ({
   const availableMonths = useMemo(() => {
     const set = new Set<string>();
     data.worklogs.forEach((w) => w.month && set.add(w.month));
+    data.expenses.forEach((e) => e.date && e.date.length >= 7 && set.add(e.date.slice(0, 7)));
+    (data.studioExpenses || []).forEach(
+      (se) => se.date && se.date.length >= 7 && set.add(se.date.slice(0, 7))
+    );
     set.add(getCurrentMonthIso());
     return Array.from(set).sort((a, b) => b.localeCompare(a));
-  }, [data.worklogs]);
+  }, [data.worklogs, data.expenses, data.studioExpenses]);
 
   const filteredWorklogs = useMemo(() => {
     return data.worklogs
@@ -100,6 +125,15 @@ export const WorklogSection: React.FC<WorklogSectionProps> = ({
       })
       .sort((a, b) => b.date.localeCompare(a.date));
   }, [data.expenses, activeProjectFilter, filterMonth]);
+
+  const filteredStudioExpenses = useMemo(() => {
+    return (data.studioExpenses || [])
+      .filter((se) => {
+        if (filterMonth !== 'all' && !(se.date || '').startsWith(filterMonth)) return false;
+        return true;
+      })
+      .sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+  }, [data.studioExpenses, filterMonth]);
 
   const selectedMember = memberMap.get(wlMemberId);
 
@@ -208,8 +242,53 @@ export const WorklogSection: React.FC<WorklogSectionProps> = ({
     setEditingExpId(null);
   };
 
+  const openNewStudioExpense = () => {
+    setEditingStudioExpId(null);
+    setStudioExpDate(getTodayIso());
+    setStudioExpCategory('Зарплаты (ЗП)');
+    setStudioExpTitle('');
+    setStudioExpAmount('');
+    setStudioExpComment('');
+    setShowStudioExpForm(true);
+  };
+
+  const startEditStudioExpense = (exp: StudioExpense) => {
+    setEditingStudioExpId(exp.id);
+    setStudioExpDate(exp.date || getTodayIso());
+    setStudioExpCategory(exp.category);
+    setStudioExpTitle(exp.title);
+    setStudioExpAmount(String(exp.amount || ''));
+    setStudioExpComment(exp.comment || '');
+    setShowStudioExpForm(true);
+  };
+
+  const submitStudioExpense = (e: React.FormEvent) => {
+    e.preventDefault();
+    const amountNum = Math.max(0, Math.round(Number(studioExpAmount) || 0));
+    if (amountNum <= 0) return;
+    const item: StudioExpense = {
+      id: editingStudioExpId || createId('sexp'),
+      date: studioExpDate || getTodayIso(),
+      category: studioExpCategory,
+      title: studioExpTitle.trim() || studioExpCategory,
+      amount: amountNum,
+      comment: studioExpComment.trim() || undefined,
+    };
+    if (editingStudioExpId) {
+      onUpdateStudioExpense?.(item);
+    } else {
+      onAddStudioExpense?.(item);
+    }
+    setShowStudioExpForm(false);
+    setEditingStudioExpId(null);
+  };
+
   const totalPieceworkShown = filteredWorklogs.reduce((acc, w) => acc + (w.pieceworkAmount || 0), 0);
   const totalExpensesShown = filteredExpenses.reduce((acc, e) => acc + (e.amount || 0), 0);
+  const totalStudioExpensesShown = filteredStudioExpenses.reduce(
+    (acc, se) => acc + (se.amount || 0),
+    0
+  );
 
   return (
     <section aria-label="Журнал выработки и расходов" className="space-y-5">
@@ -249,10 +328,23 @@ export const WorklogSection: React.FC<WorklogSectionProps> = ({
           >
             Прямые чеки ({filteredExpenses.length})
           </button>
+          {canManageStudioExpenses && (
+            <button
+              type="button"
+              onClick={() => setSubTab('studio')}
+              className={`px-3.5 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
+                subTab === 'studio'
+                  ? 'bg-[#0A0A0A] text-white'
+                  : 'text-[#525252] hover:text-[#0A0A0A]'
+              }`}
+            >
+              Прочие расходы студии ({filteredStudioExpenses.length})
+            </button>
+          )}
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {!fixedProjectId && (
+          {!fixedProjectId && subTab !== 'studio' && (
             <select
               value={filterProjectId}
               onChange={(e) => setFilterProjectId(e.target.value)}
@@ -290,7 +382,7 @@ export const WorklogSection: React.FC<WorklogSectionProps> = ({
               <Plus className="h-3.5 w-3.5" />
               Внести выработку
             </button>
-          ) : (
+          ) : subTab === 'expenses' ? (
             <button
               type="button"
               disabled={data.projects.length === 0}
@@ -299,6 +391,15 @@ export const WorklogSection: React.FC<WorklogSectionProps> = ({
             >
               <Plus className="h-3.5 w-3.5" />
               Добавить чек
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={openNewStudioExpense}
+              className="flex h-9 items-center gap-1.5 bg-[#0A0A0A] px-3.5 text-xs font-medium text-white transition-colors hover:bg-[#262626] whitespace-nowrap"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              Добавить расход студии
             </button>
           )}
         </div>
@@ -561,6 +662,107 @@ export const WorklogSection: React.FC<WorklogSectionProps> = ({
         </form>
       )}
 
+      {/* Add / Edit Studio Other Expense Form */}
+      {subTab === 'studio' && canManageStudioExpenses && showStudioExpForm && (
+        <form onSubmit={submitStudioExpense} className="border border-[#0A0A0A] bg-white p-5">
+          <div className="flex items-center justify-between border-b border-[#D4D4D4] pb-3">
+            <div className="text-sm font-semibold text-[#0A0A0A]">
+              {editingStudioExpId
+                ? 'Редактировать расход студии'
+                : 'Новый прочий расход студии (ЗП, налоги / пороги, офис и др.)'}
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowStudioExpForm(false)}
+              className="text-[#525252] hover:text-[#0A0A0A]"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+
+          <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            <div>
+              <label className="mb-1 block text-xs text-[#6B6B68]">Дата списания *</label>
+              <input
+                type="date"
+                required
+                value={studioExpDate}
+                onChange={(e) => setStudioExpDate(e.target.value)}
+                className="h-10 w-full border border-[#D4D4D0] bg-white px-2.5 font-mono text-xs text-[#0F0F0F]"
+              />
+            </div>
+
+            <div>
+              <label className="mb-1 block text-xs text-[#6B6B68]">Категория *</label>
+              <select
+                value={studioExpCategory}
+                onChange={(e) => setStudioExpCategory(e.target.value as StudioExpenseCategory)}
+                className="h-10 w-full border border-[#D4D4D0] bg-white px-2.5 text-xs text-[#0F0F0F]"
+              >
+                {STUDIO_EXPENSE_CATEGORIES.map((c) => (
+                  <option key={c} value={c}>
+                    {c}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="mb-1 block text-xs text-[#6B6B68]">Назначение / статья *</label>
+              <input
+                type="text"
+                required
+                value={studioExpTitle}
+                onChange={(e) => setStudioExpTitle(e.target.value)}
+                placeholder="ЗП, налог УСН / порог, аренда..."
+                className="h-10 w-full border border-[#D4D4D0] bg-white px-3 text-xs text-[#0F0F0F]"
+              />
+            </div>
+
+            <div>
+              <label className="mb-1 block text-xs text-[#6B6B68]">Сумма, ₽ *</label>
+              <input
+                type="number"
+                required
+                min="1"
+                step="100"
+                value={studioExpAmount}
+                onChange={(e) => setStudioExpAmount(e.target.value)}
+                placeholder="0"
+                className="h-10 w-full border border-[#D4D4D0] bg-white px-3 font-mono text-xs tabular-nums text-[#0F0F0F]"
+              />
+            </div>
+
+            <div className="sm:col-span-2 lg:col-span-4">
+              <label className="mb-1 block text-xs text-[#6B6B68]">Комментарий</label>
+              <input
+                type="text"
+                value={studioExpComment}
+                onChange={(e) => setStudioExpComment(e.target.value)}
+                placeholder="Детали платежа (необязательно)"
+                className="h-10 w-full border border-[#D4D4D0] bg-white px-3 text-xs text-[#0F0F0F]"
+              />
+            </div>
+          </div>
+
+          <div className="mt-4 flex justify-end gap-2 border-t border-[#D4D4D4] pt-3">
+            <button
+              type="button"
+              onClick={() => setShowStudioExpForm(false)}
+              className="min-h-[38px] border border-[#0A0A0A] bg-white px-4 text-xs font-medium text-[#0A0A0A] hover:bg-[#F4F4F4]"
+            >
+              Отмена
+            </button>
+            <button
+              type="submit"
+              className="min-h-[38px] bg-[#0A0A0A] px-5 text-xs font-medium text-white hover:bg-[#262626]"
+            >
+              {editingStudioExpId ? 'Сохранить' : 'Добавить расход'}
+            </button>
+          </div>
+        </form>
+      )}
+
       {/* Worklog Table */}
       {subTab === 'worklog' ? (
         <div className="overflow-x-auto border border-[#0A0A0A] bg-white">
@@ -663,7 +865,7 @@ export const WorklogSection: React.FC<WorklogSectionProps> = ({
             )}
           </table>
         </div>
-      ) : (
+      ) : subTab === 'expenses' ? (
         /* Direct Expenses Table */
         <div className="overflow-x-auto border border-[#0A0A0A] bg-white">
           <table className="w-full border-collapse text-left">
@@ -740,6 +942,83 @@ export const WorklogSection: React.FC<WorklogSectionProps> = ({
                   </td>
                   <td className="px-4 py-3 text-right font-mono tabular-nums">
                     {formatCurrency(totalExpensesShown)}
+                  </td>
+                  <td />
+                </tr>
+              </tfoot>
+            )}
+          </table>
+        </div>
+      ) : (
+        /* Studio Other Expenses Table */
+        <div className="overflow-x-auto border border-[#0A0A0A] bg-white">
+          <table className="w-full border-collapse text-left">
+            <thead>
+              <tr className="border-b border-[#0A0A0A] bg-[#F4F4F4] text-[11px] font-medium text-[#525252]">
+                <th className="px-5 py-3">Дата</th>
+                <th className="px-4 py-3">Категория</th>
+                <th className="px-4 py-3">Статья / описание</th>
+                <th className="px-4 py-3 text-right">Сумма</th>
+                <th className="px-5 py-3 text-right">Действия</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[#D4D4D4] text-xs">
+              {filteredStudioExpenses.length === 0 ? (
+                <tr>
+                  <td colSpan={5} className="px-5 py-10 text-center text-[#525252]">
+                    Прочих расходов студии (ЗП, налоги и пороги, аренда, сервисы) пока нет.
+                  </td>
+                </tr>
+              ) : (
+                filteredStudioExpenses.map((se) => (
+                  <tr key={se.id} className="hover:bg-[#F4F4F4]">
+                    <td className="px-5 py-3 font-mono tabular-nums text-[#525252] whitespace-nowrap">
+                      {formatDate(se.date)}
+                    </td>
+                    <td className="px-4 py-3 font-medium text-[#0A0A0A] whitespace-nowrap">
+                      {se.category}
+                    </td>
+                    <td className="px-4 py-3">
+                      <div className="font-medium text-[#0A0A0A]">{se.title}</div>
+                      {se.comment && (
+                        <div className="text-[11px] text-[#525252]">{se.comment}</div>
+                      )}
+                    </td>
+                    <td className="px-4 py-3 text-right font-mono font-semibold tabular-nums text-[#DC2626] whitespace-nowrap">
+                      −{formatCurrency(se.amount)}
+                    </td>
+                    <td className="px-5 py-3 text-right">
+                      <div className="flex items-center justify-end gap-1">
+                        <button
+                          type="button"
+                          onClick={() => startEditStudioExpense(se)}
+                          className="flex h-7 w-7 items-center justify-center border border-[#D4D4D4] bg-white text-[#525252] hover:border-[#0A0A0A] hover:text-[#0A0A0A]"
+                          aria-label="Редактировать"
+                        >
+                          <Pencil className="h-3 w-3" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onDeleteStudioExpense?.(se.id)}
+                          className="flex h-7 w-7 items-center justify-center border border-[#D4D4D4] bg-white text-[#525252] hover:border-[#DC2626] hover:text-[#DC2626]"
+                          aria-label="Удалить"
+                        >
+                          <Trash2 className="h-3 w-3" />
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+            {filteredStudioExpenses.length > 0 && (
+              <tfoot>
+                <tr className="border-t border-[#0A0A0A] bg-[#F4F4F4] text-xs font-semibold text-[#0A0A0A]">
+                  <td colSpan={3} className="px-5 py-3">
+                    Итого прочие расходы студии
+                  </td>
+                  <td className="px-4 py-3 text-right font-mono tabular-nums text-[#DC2626]">
+                    −{formatCurrency(totalStudioExpensesShown)}
                   </td>
                   <td />
                 </tr>
