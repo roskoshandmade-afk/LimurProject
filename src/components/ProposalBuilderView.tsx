@@ -14,10 +14,8 @@ import {
 } from 'lucide-react';
 import {
   CommercialProposal,
-  CommercialProposalPackageType,
-  CommercialProposalPaymentTemplate,
   CommercialProposalStatus,
-  Project,
+  CommercialProposalTemplateChoice,
 } from '../types';
 import { formatCurrency, formatDate } from '../utils/calculations';
 import { exportProposalPdf } from '../utils/exportProposalPdf';
@@ -25,7 +23,7 @@ import { LimurLogo } from './LimurLogo';
 
 interface ProposalBuilderViewProps {
   proposals: CommercialProposal[];
-  projects: Project[];
+  projects: any[];
   activeProposalId: string | null;
   onSelectProposal: (id: string) => void;
   onCreateProposal: () => void;
@@ -36,64 +34,56 @@ interface ProposalBuilderViewProps {
   onNotify?: (msg: string, type?: 'default' | 'error') => void;
 }
 
-export interface PackagePreset {
-  id: CommercialProposalPackageType;
+export interface StudioKpTemplateDefinition {
+  id: CommercialProposalTemplateChoice;
   title: string;
   shortTitle: string;
   defaultRate: number;
+  durationLabel: string;
   summary: string;
   deliverables: string[];
+  outsideProjectNotes: string;
+  whatYouGetInHand: string;
+  bonusNotes?: string;
 }
 
-export const PROPOSAL_PACKAGE_PRESETS: Record<CommercialProposalPackageType, PackagePreset> = {
-  planning: {
-    id: 'planning',
-    title: 'Планировочное решение',
-    shortTitle: 'Планировка',
-    defaultRate: 1200,
-    summary: 'Обмеры, 3 варианта перепланировки, план демонтажа/монтажа, расстановка мебели',
+export const STUDIO_KP_TEMPLATES: Record<CommercialProposalTemplateChoice, StudioKpTemplateDefinition> = {
+  template_3_stages: {
+    id: 'template_3_stages',
+    title: 'КП на 3 этапа (средний метраж, до 100 м² · 2 500 ₽/м²)',
+    shortTitle: 'КП на 3 этапа',
+    defaultRate: 2500,
+    durationLabel: '1 месяц (полное исполнение: от 30 до 50 дней)',
+    summary: 'Классический полный дизайн-проект с разбивкой на 3 этапа (30% / 50% / 20%). Выезд для замеров 10 000 ₽.',
     deliverables: [
-      'Обмерный план объекта и фотофиксация помещений',
-      '3 варианта планировочного решения с функциональным зонированием',
-      'План демонтажа и монтажа перегородок с привязками',
-      'План расстановки мебели и оборудования с габаритами',
+      'Концептуальное предложение на базе аналогов по каждой зоне',
+      'Комплект дизайн-проекта (план обмерный, схема планировочных решений при наличии зонирующих простенков, расстановка мебельного оборудования, привязка сантехнического оборудования)',
+      'Выезд по салонам (подбор плитки, сантехники, отделочного материала) и 3D-визуализация санузлов и зоны кухни для закупки основного материала и понимания общего стилистического вектора',
+      'Отрисовка всех помещений в 3D-формате + правки и корректировки в рамках оговоренной концепции',
+      'Комплект дизайн-проекта в полном объёме и ведомость использованного оборудования и материалов',
     ],
+    outsideProjectNotes: 'выезд на объект для консультации и замеров; выезд по салонам и подбор позиций в процессе работы над проектом; выезд на объект после утверждения проекта (для обсуждения реализации со строительной бригадой).',
+    whatYouGetInHand: 'Печать проектного альбома в двух экземплярах. Альбом дизайн-проекта включает графические и текстовые материалы, отражающие концепцию, планировочные и стилистические решения, а также схемы размещения оборудования и элементов интерьера, ведомость использованного оборудования и материалов и 3D-визуализации всех помещений.',
   },
-  technical: {
-    id: 'technical',
-    title: 'Рабочий проект (Чертежи)',
-    shortTitle: 'Рабочий проект',
-    defaultRate: 2200,
-    summary: 'Планировка + полный альбом рабочих чертежей для строителей',
+  template_2_stages: {
+    id: 'template_2_stages',
+    title: 'КП на 2 этапа (новое · 50% / 50%)',
+    shortTitle: 'КП на 2 этапа',
+    defaultRate: 2500,
+    durationLabel: '1 месяц (30 дней)',
+    summary: 'Ускоренный формат работы с оплатой 50% / 50% и полной проектной частью.',
     deliverables: [
-      'Обмерный план и утверждённое планировочное решение',
-      'Планы демонтажа, монтажа перегородок и расстановки мебели',
-      'Планы полов, тёплых полов, потолков и привязки светильников',
-      'Планы электрики, розеток, выключателей и групп освещения',
-      'План сантехнического оборудования и развёртки стен всех помещений',
+      'Концептуальное предложение на базе аналогов по каждой зоне',
+      'Комплект дизайн-проекта (план обмерный, схема планировочных рекомендаций / монтаж новых простенков для зонирования, расстановка мебельного оборудования, привязка сантехнического оборудования)',
+      'Выезд по салонам для подбора отделочных материалов (удалённый формат обсуждения при необходимости)',
+      'Коллажи (mood board: стиль + реальные материалы и позиции — свет, мебель, декор) и печать черновой части',
+      'Подготовка всей рабочей документации, отрисовка всех помещений в 3D-формате и ведомость материалов',
     ],
-  },
-  full: {
-    id: 'full',
-    title: 'Полный дизайн-проект',
-    shortTitle: 'Полный проект',
-    defaultRate: 3500,
-    summary: 'Планировка + 3D-визуализация всех помещений + полный комплект чертежей + ведомость материалов',
-    deliverables: [
-      'Обмерный план и фотофиксация объекта',
-      'Разработка планировочного решения (до 3 вариантов)',
-      'Концепция, мудборды и 3D-визуализация всех помещений',
-      'Полный комплект рабочей документации для строителей',
-      'Ведомость отделочных материалов, мебели и освещения',
-    ],
+    outsideProjectNotes: 'выезд на объект для консультации и замеров; выезд по салонам и подбор позиций в процессе работы над проектом; выезд на объект после утверждения проекта (для обсуждения реализации со строительной бригадой).',
+    whatYouGetInHand: 'Печать проектного альбома в двух экземплярах. Альбом дизайн-проекта включает графические и текстовые материалы, отражающие концепцию, планировочные и стилистические решения, а также схемы размещения оборудования и элементов интерьера, ведомость использованного оборудования и материалов и 3D-визуализации всех помещений.',
+    bonusNotes: 'Консультация и выезд компетентных специалистов, с которыми мы уже не раз сотрудничали (двери, современное освещение + потолки, декоративщики и т. д.).',
   },
 };
-
-const PACKAGE_LIST: PackagePreset[] = [
-  PROPOSAL_PACKAGE_PRESETS.planning,
-  PROPOSAL_PACKAGE_PRESETS.technical,
-  PROPOSAL_PACKAGE_PRESETS.full,
-];
 
 const STATUS_META: Record<
   CommercialProposalStatus,
@@ -152,15 +142,8 @@ export function calculateProposalSchedule(proposal: CommercialProposal): {
     : 0;
   const effectiveAdvance = Math.min(finalTotal, rawAdvance);
 
-  // Estimate realistic studio duration in working days based on package & area
-  const areaFactor = safeArea <= 60 ? 1 : safeArea <= 120 ? 1.25 : safeArea <= 200 ? 1.55 : 1.9;
-  const baseDays =
-    proposal.packageType === 'planning'
-      ? 10
-      : proposal.packageType === 'technical'
-      ? 24
-      : 40;
-  const totalWorkingDays = Math.round(baseDays * areaFactor);
+  const is2Stages = proposal.templateChoice === 'template_2_stages';
+  const totalWorkingDays = is2Stages ? 30 : 35;
 
   const rows: CalculatedPaymentRow[] = [];
   let advanceExceedsStage1 = false;
@@ -168,7 +151,7 @@ export function calculateProposalSchedule(proposal: CommercialProposal): {
   if (proposal.hasMeasurementAdvance && effectiveAdvance > 0) {
     rows.push({
       key: 'advance',
-      label: 'Аванс за выезд и обмеры (учтён в стоимости договора)',
+      label: 'Выезд для замеров и составления КП (в дальнейшем эта сумма входит в часть аванса)',
       percentLabel: 'Замеры',
       workingDays: '1–3 р.д.',
       amount: effectiveAdvance,
@@ -176,7 +159,38 @@ export function calculateProposalSchedule(proposal: CommercialProposal): {
     });
   }
 
-  if (proposal.paymentTemplate === '30_50_20') {
+  if (is2Stages) {
+    const rawStage1 = Math.round(finalTotal * 0.5);
+    const rawStage2 = Math.max(0, finalTotal - rawStage1);
+
+    if (effectiveAdvance > rawStage1) {
+      advanceExceedsStage1 = true;
+    }
+
+    const stage1 = Math.max(0, rawStage1 - effectiveAdvance);
+    const stage2 = Math.max(0, finalTotal - effectiveAdvance - stage1);
+
+    rows.push(
+      {
+        key: 'stage1',
+        label:
+          effectiveAdvance > 0
+            ? 'Этап I: аванс 50% (15 дней) — концепция, планировка, обмерный план, расстановка мебели, сантехника, выезд по салонам и 3D (за вычетом замеров)'
+            : 'Этап I: аванс 50% (15 дней) — концепция, планировка, обмерный план, расстановка мебели, сантехника, выезд по салонам и 3D',
+        percentLabel: '50%',
+        workingDays: '15 р.д.',
+        amount: stage1,
+      },
+      {
+        key: 'stage2',
+        label: 'Этап II: аванс 50% (15 дней) — вся рабочая документация, 3D-визуализации всех помещений, схема привязки освещения, утверждение и альбом в 2 экз.',
+        percentLabel: '50%',
+        workingDays: '15 р.д.',
+        amount: stage2,
+      }
+    );
+  } else {
+    // 3 stages
     const rawStage1 = Math.round(finalTotal * 0.3);
     const rawStage2 = Math.round(finalTotal * 0.5);
     const rawStage3 = Math.max(0, finalTotal - rawStage1 - rawStage2);
@@ -190,68 +204,30 @@ export function calculateProposalSchedule(proposal: CommercialProposal): {
     const stage2 = Math.max(0, rawStage2 - excessAfter1);
     const stage3 = Math.max(0, finalTotal - effectiveAdvance - stage1 - stage2);
 
-    const d1 = Math.max(5, Math.round(totalWorkingDays * 0.25));
-    const d2 = Math.max(8, Math.round(totalWorkingDays * 0.45));
-    const d3 = Math.max(5, totalWorkingDays - d1 - d2);
-
     rows.push(
       {
         key: 'stage1',
         label:
           effectiveAdvance > 0
-            ? 'Этап 1. Планировочное решение и концепция (за вычетом аванса за замеры)'
-            : 'Этап 1. Планировочное решение и концепция',
+            ? 'Этап I: аванс 30% (~10 дней) − 10 000 ₽ (концепция, планировка, мебель, сантехника, выезд по салонам, 3D санузлов и кухни)'
+            : 'Этап I: аванс 30% (~10 дней) — концепция, планировка, мебель, сантехника, выезд по салонам, 3D санузлов и кухни',
         percentLabel: '30%',
-        workingDays: `${d1} р.д.`,
+        workingDays: '10 р.д.',
         amount: stage1,
       },
       {
         key: 'stage2',
-        label:
-          proposal.packageType === 'full'
-            ? 'Этап 2. 3D-визуализация всех помещений'
-            : 'Этап 2. Основной комплект рабочих чертежей',
+        label: 'Этап II: аванс 50% (~10 дней) — отрисовка всех помещений в 3D-формате, правки и утверждение 3D, контрольный выезд в салоны',
         percentLabel: '50%',
-        workingDays: `${d2} р.д.`,
+        workingDays: '10 р.д.',
         amount: stage2,
       },
       {
         key: 'stage3',
-        label: 'Этап 3. Финальный альбом чертежей, ведомости и передача проекта',
+        label: 'Этап III: аванс 20% остаток (~10 дней) — комплект дизайн-проекта в полном объёме, ведомость оборудования, печать альбома в 2 экз.',
         percentLabel: '20%',
-        workingDays: `${d3} р.д.`,
+        workingDays: '10 р.д.',
         amount: stage3,
-      }
-    );
-  } else {
-    const rawStage1 = Math.round(finalTotal * 0.5);
-    if (effectiveAdvance > rawStage1) {
-      advanceExceedsStage1 = true;
-    }
-
-    const stage1 = Math.max(0, rawStage1 - effectiveAdvance);
-    const stage2 = Math.max(0, finalTotal - effectiveAdvance - stage1);
-
-    const d1 = Math.max(5, Math.round(totalWorkingDays * 0.45));
-    const d2 = Math.max(5, totalWorkingDays - d1);
-
-    rows.push(
-      {
-        key: 'stage1',
-        label:
-          effectiveAdvance > 0
-            ? 'Этап 1. Планировка, концепция и старт-визуализации (за вычетом замеров)'
-            : 'Этап 1. Планировка, концепция и старт-визуализации',
-        percentLabel: '50%',
-        workingDays: `${d1} р.д.`,
-        amount: stage1,
-      },
-      {
-        key: 'stage2',
-        label: 'Этап 2. Полный комплект чертежей, ведомости и передача альбома',
-        percentLabel: '50%',
-        workingDays: `${d2} р.д.`,
-        amount: stage2,
       }
     );
   }
@@ -267,16 +243,6 @@ export function calculateProposalSchedule(proposal: CommercialProposal): {
     totalWorkingDays,
     rows,
   };
-}
-
-function addCalendarDays(isoDate: string, days: number): string {
-  const base = isoDate ? new Date(isoDate) : new Date();
-  const next = new Date(base);
-  next.setDate(next.getDate() + Math.max(1, days || 14));
-  const y = next.getFullYear();
-  const m = String(next.getMonth() + 1).padStart(2, '0');
-  const d = String(next.getDate()).padStart(2, '0');
-  return `${y}-${m}-${d}`;
 }
 
 export const ProposalBuilderView: React.FC<ProposalBuilderViewProps> = ({
@@ -337,17 +303,20 @@ export const ProposalBuilderView: React.FC<ProposalBuilderViewProps> = ({
     });
   };
 
-  const handlePackageSelect = (pkgId: CommercialProposalPackageType) => {
+  const handleTemplateSelect = (choice: CommercialProposalTemplateChoice) => {
     if (!activeProposal) return;
-    const preset = PROPOSAL_PACKAGE_PRESETS[pkgId];
+    const def = STUDIO_KP_TEMPLATES[choice];
     const effectiveArea = Math.max(1, Number(activeProposal.areaSqm) || 0);
-    const nextTotal = Math.round(effectiveArea * preset.defaultRate);
+    const nextTotal = Math.round(effectiveArea * def.defaultRate);
 
     onUpdateProposal({
       ...activeProposal,
-      packageType: pkgId,
-      ratePerSqm: preset.defaultRate,
-      customDeliverables: [...preset.deliverables],
+      templateChoice: choice,
+      ratePerSqm: def.defaultRate,
+      customDeliverables: [...def.deliverables],
+      outsideProjectNotes: def.outsideProjectNotes,
+      whatYouGetInHand: def.whatYouGetInHand,
+      bonusNotes: def.bonusNotes,
       discountAmount: 0,
       finalContractTotal: nextTotal,
     });
@@ -398,10 +367,10 @@ export const ProposalBuilderView: React.FC<ProposalBuilderViewProps> = ({
     if (!activeProposal || !calc || downloadingPdf) return;
     setDownloadingPdf(true);
     try {
-      const preset = PROPOSAL_PACKAGE_PRESETS[activeProposal.packageType];
+      const activeTemplate = STUDIO_KP_TEMPLATES[activeProposal.templateChoice || 'template_3_stages'];
       await exportProposalPdf({
         proposal: activeProposal,
-        packageTitle: preset.title,
+        packageTitle: activeTemplate?.title || 'КП студии',
         calc,
       });
       onNotify?.('PDF-файл КП скачан');
@@ -432,7 +401,6 @@ export const ProposalBuilderView: React.FC<ProposalBuilderViewProps> = ({
     }, 300);
   };
 
-  // Empty state when no proposals exist yet
   if (!activeProposal || !calc) {
     return (
       <div className="border border-[#E5E7EB] bg-[#F8F9FA] px-6 py-16 text-center">
@@ -443,7 +411,7 @@ export const ProposalBuilderView: React.FC<ProposalBuilderViewProps> = ({
           Коммерческие предложения пока не созданы
         </h2>
         <p className="mx-auto mt-2 max-w-md text-xs leading-relaxed text-[#525252]">
-          Сформируйте первое архитектурное КП в фирменном стиле LIMUR PROJECT, рассчитайте смету с учётом замеров, экспортируйте чистый PDF формата А4 и переведите объект в работу в один клик.
+          Сформируйте первое архитектурное КП в фирменном стиле LI.MUR PROJECT.
         </p>
         <button
           type="button"
@@ -457,22 +425,20 @@ export const ProposalBuilderView: React.FC<ProposalBuilderViewProps> = ({
     );
   }
 
-  const activePreset = PROPOSAL_PACKAGE_PRESETS[activeProposal.packageType];
-  const validUntilDate = addCalendarDays(activeProposal.createdAt, activeProposal.validDays || 14);
+  const activeTemplate = STUDIO_KP_TEMPLATES[activeProposal.templateChoice || 'template_3_stages'] || STUDIO_KP_TEMPLATES.template_3_stages;
   const areaInvalid = !activeProposal.areaSqm || activeProposal.areaSqm <= 0;
-  const albumFormatText = activeProposal.albumFormat?.trim() || 'PDF + печатный альбом А3';
 
   return (
     <div className="kp-print-root space-y-6">
-      {/* TOP TOOLBAR: Saved proposals history + primary document actions (Hidden on Print) */}
+      {/* TOP TOOLBAR */}
       <section className="no-print border border-[#E5E7EB] bg-[#F8F9FA] p-4 sm:p-5">
         <div className="flex flex-col gap-4 xl:flex-row xl:items-center xl:justify-between">
           <div>
             <h1 className="text-xl font-semibold tracking-tight text-[#0A0A0A]">
-              Конструктор коммерческих предложений
+              Конструктор коммерческих предложений LI.MUR PROJECT
             </h1>
             <p className="mt-0.5 text-xs text-[#525252]">
-              Расчёт стоимости, график платежей с вычетом замеров, печать бланка А4 и перевод объекта в работу
+              Выбор эталонного шаблона КП, расчёт сметы и экспортируемый PDF формата А4
             </p>
           </div>
 
@@ -491,7 +457,6 @@ export const ProposalBuilderView: React.FC<ProposalBuilderViewProps> = ({
               onClick={handleDownloadPdf}
               disabled={downloadingPdf || areaInvalid}
               className="flex h-9 items-center gap-1.5 border border-[#111827] bg-[#111827] px-3.5 text-xs font-semibold text-white transition-colors hover:bg-[#262626] disabled:opacity-50 whitespace-nowrap shrink-0"
-              title="Сгенерировать и скачать PDF-файл формата А4 на устройство"
             >
               {downloadingPdf ? (
                 <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -505,7 +470,6 @@ export const ProposalBuilderView: React.FC<ProposalBuilderViewProps> = ({
               type="button"
               onClick={handlePrintPdf}
               className="flex h-9 items-center gap-1.5 border border-[#111827] bg-white px-3 text-xs font-medium text-[#0A0A0A] transition-colors hover:bg-[#0A0A0A] hover:text-white whitespace-nowrap shrink-0"
-              title="Печать бланка А4 напрямую из браузера (в режиме предпросмотра iframe может быть заблокирована песочницей — используйте «Скачать PDF»)"
             >
               <Printer className="h-3.5 w-3.5" />
               Печать
@@ -527,14 +491,14 @@ export const ProposalBuilderView: React.FC<ProposalBuilderViewProps> = ({
                 disabled={areaInvalid}
                 className="flex h-9 items-center gap-1.5 bg-[#0A0A0A] px-4 text-xs font-semibold text-white transition-colors hover:bg-[#262626] disabled:opacity-40 whitespace-nowrap shrink-0"
               >
-                <span>Согласовано → Создать проект в студии</span>
+                <span>Согласовано → Создать объект в студии</span>
                 <ArrowRight className="h-3.5 w-3.5" />
               </button>
             )}
           </div>
         </div>
 
-        {/* Saved Proposals Strip + Status Control + Delete */}
+        {/* Proposals Selector Strip */}
         <div className="mt-4 flex flex-col gap-3 border-t border-[#E5E7EB] pt-4 lg:flex-row lg:items-center lg:justify-between">
           <div className="flex items-center gap-2 overflow-x-auto pb-1 lg:pb-0">
             {proposals.map((item) => {
@@ -617,7 +581,6 @@ export const ProposalBuilderView: React.FC<ProposalBuilderViewProps> = ({
               type="button"
               onClick={() => onRequestDeleteProposal(activeProposal)}
               className="flex h-9 items-center gap-1.5 border border-[#E5E7EB] bg-white px-3 text-xs font-medium text-[#525252] transition-colors hover:border-[#DC2626] hover:text-[#DC2626] whitespace-nowrap"
-              title="Удалить это коммерческое предложение"
             >
               <Trash2 className="h-3.5 w-3.5" />
               Удалить КП
@@ -650,13 +613,13 @@ export const ProposalBuilderView: React.FC<ProposalBuilderViewProps> = ({
 
       {/* MAIN TWO-COLUMN WORKSPACE */}
       <div className="grid grid-cols-1 gap-8 lg:grid-cols-12 lg:items-start">
-        {/* LEFT COLUMN: Builder Form (Hidden on Print) */}
+        {/* LEFT COLUMN: Builder Form (No Print) */}
         <div
           className={`no-print space-y-6 lg:col-span-5 ${
             mobilePane === 'preview' ? 'hidden lg:block' : 'block'
           }`}
         >
-          {/* SECTION 01: Object Passport & Client */}
+          {/* 1. Object Passport & Client */}
           <div className="border border-[#E5E7EB] bg-white p-5">
             <div className="flex items-center justify-between border-b border-[#E5E7EB] pb-3">
               <h2 className="text-sm font-semibold text-[#0A0A0A]">
@@ -689,7 +652,7 @@ export const ProposalBuilderView: React.FC<ProposalBuilderViewProps> = ({
                   type="text"
                   value={activeProposal.clientPhone}
                   onChange={(e) => handlePatch({ clientPhone: e.target.value })}
-                  placeholder="+7 (999) 000-00-00 / @telegram"
+                  placeholder="+7 (999) 000-00-00"
                   className="h-10 w-full border border-[#E5E7EB] bg-white px-3 text-xs text-[#0A0A0A] focus:border-[#111827] focus:outline-none"
                 />
               </div>
@@ -771,11 +734,6 @@ export const ProposalBuilderView: React.FC<ProposalBuilderViewProps> = ({
                       : 'border-[#E5E7EB] bg-white text-[#0A0A0A] focus:border-[#111827]'
                   }`}
                 />
-                {areaInvalid && (
-                  <p className="mt-1 text-[11px] font-medium text-[#DC2626]">
-                    Укажите площадь больше 0 м² для корректного расчёта сметы.
-                  </p>
-                )}
               </div>
 
               <div>
@@ -792,36 +750,36 @@ export const ProposalBuilderView: React.FC<ProposalBuilderViewProps> = ({
 
               <div className="sm:col-span-2">
                 <label className="mb-1.5 block text-xs font-medium text-[#111827]">
-                  Ссылка на обмерный план (PDF / DWG / Облако)
+                  Ссылка на обмерный план (PDF / Облако)
                 </label>
                 <input
                   type="text"
                   value={activeProposal.measurementPlanUrl}
                   onChange={(e) => handlePatch({ measurementPlanUrl: e.target.value })}
-                  placeholder="https://disk.yandex.ru/... или Google Drive"
+                  placeholder="https://disk.yandex.ru/..."
                   className="h-10 w-full border border-[#E5E7EB] bg-white px-3 text-xs text-[#0A0A0A] focus:border-[#111827] focus:outline-none"
                 />
               </div>
             </div>
           </div>
 
-          {/* SECTION 02: Service Package & Estimate */}
+          {/* 2. Selection of the Two Studio Reference Templates */}
           <div className="border border-[#E5E7EB] bg-white p-5">
             <div className="border-b border-[#E5E7EB] pb-3">
               <h2 className="text-sm font-semibold text-[#0A0A0A]">
-                02. Пакет услуг и расчёт сметы
+                02. Выбор эталонного шаблона КП
               </h2>
             </div>
 
-            {/* Package Cards */}
-            <div className="mt-4 space-y-2.5">
-              {PACKAGE_LIST.map((pkg) => {
-                const isSelected = activeProposal.packageType === pkg.id;
+            <div className="mt-4 space-y-3">
+              {(['template_3_stages', 'template_2_stages'] as CommercialProposalTemplateChoice[]).map((choice) => {
+                const def = STUDIO_KP_TEMPLATES[choice];
+                const isSelected = (activeProposal.templateChoice || 'template_3_stages') === choice;
                 return (
                   <button
-                    key={pkg.id}
+                    key={choice}
                     type="button"
-                    onClick={() => handlePackageSelect(pkg.id)}
+                    onClick={() => handleTemplateSelect(choice)}
                     className={`w-full border p-3.5 text-left transition-colors ${
                       isSelected
                         ? 'border-[#111827] bg-[#111827] text-white'
@@ -829,13 +787,13 @@ export const ProposalBuilderView: React.FC<ProposalBuilderViewProps> = ({
                     }`}
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs font-semibold">{pkg.title}</span>
+                      <span className="text-xs font-semibold">{def.title}</span>
                       <span
                         className={`font-mono text-xs font-semibold tabular-nums ${
                           isSelected ? 'text-white' : 'text-[#0A0A0A]'
                         }`}
                       >
-                        {formatCurrency(pkg.defaultRate)}/м²
+                        {formatCurrency(def.defaultRate)}/м²
                       </span>
                     </div>
                     <p
@@ -843,14 +801,14 @@ export const ProposalBuilderView: React.FC<ProposalBuilderViewProps> = ({
                         isSelected ? 'text-[#D4D4D4]' : 'text-[#525252]'
                       }`}
                     >
-                      {pkg.summary}
+                      {def.summary}
                     </p>
                   </button>
                 );
               })}
             </div>
 
-            {/* Editable Rate & Final Contract Total */}
+            {/* Rate & Contract Total */}
             <div className="mt-5 grid grid-cols-1 gap-4 border-t border-[#E5E7EB] pt-4 sm:grid-cols-2">
               <div>
                 <label className="mb-1.5 block text-xs font-medium text-[#111827]">
@@ -879,7 +837,7 @@ export const ProposalBuilderView: React.FC<ProposalBuilderViewProps> = ({
 
               <div>
                 <label className="mb-1.5 block text-xs font-medium text-[#111827]">
-                  Итоговая сумма по договору (с округлением/скидкой), ₽
+                  Итоговая сумма по договору, ₽
                 </label>
                 <input
                   type="number"
@@ -893,34 +851,21 @@ export const ProposalBuilderView: React.FC<ProposalBuilderViewProps> = ({
                 />
                 <div className="mt-1 flex items-center justify-between text-[11px]">
                   {calc.discountAmount > 0 ? (
-                    <>
-                      <span className="font-mono font-medium tabular-nums text-[#15803D]">
-                        Скидка: −{formatCurrency(calc.discountAmount)} (−{calc.discountPercent}%)
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => handleFinalContractChange(calc.baseTotal)}
-                        className="text-[#525252] underline hover:text-[#0A0A0A]"
-                      >
-                        Сбросить
-                      </button>
-                    </>
-                  ) : calc.finalTotal > calc.baseTotal ? (
-                    <span className="font-mono tabular-nums text-[#525252]">
-                      Корректировка: +{formatCurrency(calc.finalTotal - calc.baseTotal)}
+                    <span className="font-mono tabular-nums text-[#15803D]">
+                      Скидка: −{formatCurrency(calc.discountAmount)} (−{calc.discountPercent}%)
                     </span>
                   ) : (
-                    <span className="text-[#525252]">Без скидки (по базовой ставке)</span>
+                    <span className="text-[#525252]">Без скидки</span>
                   )}
                 </div>
               </div>
             </div>
 
-            {/* Editable Deliverables */}
+            {/* Deliverables items */}
             <div className="mt-5 border-t border-[#E5E7EB] pt-4">
               <div className="mb-2 flex items-center justify-between">
                 <label className="text-xs font-semibold text-[#111827]">
-                  Состав работ в КП ({activeProposal.customDeliverables.length})
+                  Состав работ / В проект войдёт ({activeProposal.customDeliverables.length})
                 </label>
               </div>
               <div className="space-y-2">
@@ -952,7 +897,7 @@ export const ProposalBuilderView: React.FC<ProposalBuilderViewProps> = ({
                   type="text"
                   value={newDeliverableText}
                   onChange={(e) => setNewDeliverableText(e.target.value)}
-                  placeholder="Добавить пункт в состав работ..."
+                  placeholder="Добавить пункт в проект..."
                   className="h-9 flex-1 border border-[#E5E7EB] bg-[#F8F9FA] px-3 text-xs text-[#0A0A0A] focus:border-[#111827] focus:bg-white focus:outline-none"
                 />
                 <button
@@ -965,10 +910,51 @@ export const ProposalBuilderView: React.FC<ProposalBuilderViewProps> = ({
               </form>
             </div>
 
-            {/* Additional Options */}
+            {/* Additional Sections: «Вне проекта» & «Что вы получаете на руки» */}
+            <div className="mt-5 space-y-4 border-t border-[#E5E7EB] pt-4">
+              <div>
+                <label className="mb-1.5 block text-xs font-semibold text-[#111827]">
+                  Раздел «Вне проекта» / «Что ещё»
+                </label>
+                <textarea
+                  rows={2}
+                  value={activeProposal.outsideProjectNotes || ''}
+                  onChange={(e) => handlePatch({ outsideProjectNotes: e.target.value })}
+                  className="w-full border border-[#E5E7EB] bg-white p-2.5 text-xs text-[#0A0A0A] focus:border-[#111827] focus:outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="mb-1.5 block text-xs font-semibold text-[#111827]">
+                  Раздел «Что вы получаете на руки»
+                </label>
+                <textarea
+                  rows={3}
+                  value={activeProposal.whatYouGetInHand || ''}
+                  onChange={(e) => handlePatch({ whatYouGetInHand: e.target.value })}
+                  className="w-full border border-[#E5E7EB] bg-white p-2.5 text-xs text-[#0A0A0A] focus:border-[#111827] focus:outline-none"
+                />
+              </div>
+
+              {activeProposal.templateChoice === 'template_2_stages' && (
+                <div>
+                  <label className="mb-1.5 block text-xs font-semibold text-[#111827]">
+                    Раздел «БОНУС» (для 2-этапного КП)
+                  </label>
+                  <textarea
+                    rows={2}
+                    value={activeProposal.bonusNotes || ''}
+                    onChange={(e) => handlePatch({ bonusNotes: e.target.value })}
+                    className="w-full border border-[#E5E7EB] bg-white p-2.5 text-xs text-[#0A0A0A] focus:border-[#111827] focus:outline-none"
+                  />
+                </div>
+              )}
+            </div>
+
+            {/* Options */}
             <div className="mt-5 border-t border-[#E5E7EB] pt-4">
               <div className="mb-2.5 text-xs font-semibold text-[#111827]">
-                Дополнительные опции (отображаются в КП)
+                Дополнительные опции
               </div>
               <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                 <label className="flex cursor-pointer items-start gap-2.5 border border-[#E5E7EB] bg-[#F8F9FA] p-3 transition-colors hover:border-[#111827]">
@@ -984,9 +970,6 @@ export const ProposalBuilderView: React.FC<ProposalBuilderViewProps> = ({
                   />
                   <div>
                     <div className="text-xs font-semibold text-[#0A0A0A]">Авторский надзор</div>
-                    <div className="mt-0.5 text-[11px] text-[#525252]">
-                      Выезды на стройку, контроль соответствия чертежам
-                    </div>
                   </div>
                 </label>
 
@@ -1003,24 +986,20 @@ export const ProposalBuilderView: React.FC<ProposalBuilderViewProps> = ({
                   />
                   <div>
                     <div className="text-xs font-semibold text-[#0A0A0A]">Комплектация</div>
-                    <div className="mt-0.5 text-[11px] text-[#525252]">
-                      Подбор поставщиков, сметы, график закупок и поставок
-                    </div>
                   </div>
                 </label>
               </div>
             </div>
           </div>
 
-          {/* SECTION 03: Payment Schedule, Measurement Advance & Terms */}
+          {/* 3. Measurement Advance & Payment Schedule */}
           <div className="border border-[#E5E7EB] bg-white p-5">
             <div className="border-b border-[#E5E7EB] pb-3">
               <h2 className="text-sm font-semibold text-[#0A0A0A]">
-                03. График платежей и условия работы
+                03. Аванс за замеры и график этапов
               </h2>
             </div>
 
-            {/* Measurement Advance Toggle */}
             <div className="mt-4 border border-[#E5E7EB] bg-[#F8F9FA] p-3.5">
               <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                 <label className="flex cursor-pointer items-center gap-2.5">
@@ -1033,7 +1012,7 @@ export const ProposalBuilderView: React.FC<ProposalBuilderViewProps> = ({
                     className="h-4 w-4 accent-[#0A0A0A]"
                   />
                   <span className="text-xs font-semibold text-[#0A0A0A]">
-                    Учесть аванс за замеры (вычесть из 1-го этапа)
+                    Учесть аванс за замеры (10 000 ₽)
                   </span>
                 </label>
 
@@ -1055,49 +1034,11 @@ export const ProposalBuilderView: React.FC<ProposalBuilderViewProps> = ({
                   </div>
                 )}
               </div>
-
-              {calc.advanceExceedsStage1 && (
-                <p className="mt-2 text-[11px] font-medium text-[#B45309]">
-                  Аванс за замеры превышает долю 1-го этапа — 1-й платёж обнулён (0 ₽), остаток вычета перенесён на следующий этап.
-                </p>
-              )}
             </div>
 
-            {/* Payment Scheme Switcher */}
-            <div className="mt-4">
-              <label className="mb-1.5 block text-xs font-medium text-[#111827]">
-                Схема этапов оплаты
-              </label>
-              <div className="grid grid-cols-2 border border-[#111827] bg-[#F8F9FA] p-0.5">
-                {(
-                  [
-                    { id: '30_50_20', label: '3 этапа (30% / 50% / 20%)' },
-                    { id: '50_50', label: '2 этапа (50% / 50%)' },
-                  ] as Array<{ id: CommercialProposalPaymentTemplate; label: string }>
-                ).map((tpl) => (
-                  <button
-                    key={tpl.id}
-                    type="button"
-                    onClick={() => handlePatch({ paymentTemplate: tpl.id })}
-                    className={`py-2 text-xs font-medium transition-colors ${
-                      activeProposal.paymentTemplate === tpl.id
-                        ? 'bg-[#111827] text-white'
-                        : 'text-[#525252] hover:text-[#0A0A0A]'
-                    }`}
-                  >
-                    {tpl.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {/* Compact Live Payment Summary inside Editor */}
             <div className="mt-3 divide-y divide-[#E5E7EB] border border-[#E5E7EB] text-xs">
               {calc.rows.map((row) => (
-                <div
-                  key={row.key}
-                  className="flex items-center justify-between gap-3 px-3 py-2"
-                >
+                <div key={row.key} className="flex items-center justify-between gap-3 px-3 py-2">
                   <div className="min-w-0">
                     <div className="truncate font-medium text-[#0A0A0A]">{row.label}</div>
                     <div className="font-mono text-[11px] text-[#525252]">
@@ -1114,57 +1055,6 @@ export const ProposalBuilderView: React.FC<ProposalBuilderViewProps> = ({
                 <span className="font-mono tabular-nums text-[#0A0A0A]">
                   {formatCurrency(calc.finalTotal)}
                 </span>
-              </div>
-            </div>
-
-            {/* Work Terms */}
-            <div className="mt-4 grid grid-cols-1 gap-3 border-t border-[#E5E7EB] pt-4 sm:grid-cols-3">
-              <div>
-                <label className="mb-1 block text-xs font-medium text-[#111827]">
-                  Кругов правок
-                </label>
-                <input
-                  type="number"
-                  min={1}
-                  max={10}
-                  value={activeProposal.revisionRounds}
-                  onChange={(e) =>
-                    handlePatch({
-                      revisionRounds: Math.max(1, parseInt(e.target.value, 10) || 1),
-                    })
-                  }
-                  className="h-9 w-full border border-[#E5E7EB] bg-white px-2.5 font-mono text-xs tabular-nums text-[#0A0A0A] focus:border-[#111827] focus:outline-none"
-                />
-              </div>
-
-              <div>
-                <label className="mb-1 block text-xs font-medium text-[#111827]">
-                  Срок действия, дней
-                </label>
-                <input
-                  type="number"
-                  min={1}
-                  max={90}
-                  value={activeProposal.validDays}
-                  onChange={(e) =>
-                    handlePatch({
-                      validDays: Math.max(1, parseInt(e.target.value, 10) || 14),
-                    })
-                  }
-                  className="h-9 w-full border border-[#E5E7EB] bg-white px-2.5 font-mono text-xs tabular-nums text-[#0A0A0A] focus:border-[#111827] focus:outline-none"
-                />
-              </div>
-
-              <div>
-                <label className="mb-1 block text-xs font-medium text-[#111827]">
-                  Формат выдачи
-                </label>
-                <input
-                  type="text"
-                  value={activeProposal.albumFormat ?? 'PDF + печатный альбом А3'}
-                  onChange={(e) => handlePatch({ albumFormat: e.target.value })}
-                  className="h-9 w-full border border-[#E5E7EB] bg-white px-2.5 text-xs text-[#0A0A0A] focus:border-[#111827] focus:outline-none"
-                />
               </div>
             </div>
           </div>
@@ -1195,8 +1085,7 @@ export const ProposalBuilderView: React.FC<ProposalBuilderViewProps> = ({
                     {activeProposal.number}
                   </div>
                   <div className="mt-0.5 font-mono text-[11px] tabular-nums text-[#525252]">
-                    от {formatDate(activeProposal.createdAt)} · действительно до{' '}
-                    {formatDate(validUntilDate)}
+                    от {formatDate(activeProposal.createdAt)}
                   </div>
                 </div>
               </div>
@@ -1237,57 +1126,36 @@ export const ProposalBuilderView: React.FC<ProposalBuilderViewProps> = ({
                 <div className="text-[11px] font-medium text-[#525252]">
                   Площадь по обмерному плану
                 </div>
-                <div className="mt-1 flex items-baseline justify-between gap-2">
-                  <span className="font-mono text-base font-bold tabular-nums text-[#0A0A0A]">
-                    {calc.safeArea} м²
-                  </span>
-                  {activeProposal.measurementPlanUrl.trim() && (
-                    <a
-                      href={
-                        /^https?:\/\//i.test(activeProposal.measurementPlanUrl.trim())
-                          ? activeProposal.measurementPlanUrl.trim()
-                          : `https://${activeProposal.measurementPlanUrl.trim()}`
-                      }
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="no-print inline-flex items-center gap-1 text-[11px] font-medium text-[#0A0A0A] underline"
-                    >
-                      Обмерный план
-                      <ExternalLink className="h-3 w-3" />
-                    </a>
-                  )}
+                <div className="mt-1 font-mono text-base font-bold tabular-nums text-[#0A0A0A]">
+                  {calc.safeArea} м²
                 </div>
               </div>
 
               <div className="p-4">
                 <div className="text-[11px] font-medium text-[#525252]">
-                  Выбранный пакет и срок разработки
+                  Выбранный шаблон КП и срок разработки
                 </div>
                 <div className="mt-1 text-sm font-semibold text-[#0A0A0A]">
-                  {activePreset.title}
+                  {activeTemplate.title}
                 </div>
                 <div className="mt-0.5 font-mono text-xs tabular-nums text-[#525252]">
-                  Ориентировочно ~{calc.totalWorkingDays} рабочих дней
+                  {activeTemplate.durationLabel}
                 </div>
               </div>
             </section>
 
-            {/* Section 01: Scope of Work Table */}
+            {/* Section 01: Scope of Work */}
             <section className="mt-7">
               <div className="mb-2.5 flex items-baseline justify-between border-b border-[#111827] pb-1.5">
                 <h3 className="text-xs font-bold tracking-[0.06em] text-[#0A0A0A]">
                   01. СОСТАВ ПРОЕКТНЫХ РАБОТ
                 </h3>
-                <span className="text-[11px] text-[#525252]">{activePreset.title}</span>
               </div>
 
               <table className="w-full border-collapse text-left text-xs">
                 <tbody>
                   {activeProposal.customDeliverables.map((item, index) => (
-                    <tr
-                      key={index}
-                      className="kp-print-avoid-break border-b border-[#E5E7EB]"
-                    >
+                    <tr key={index} className="kp-print-avoid-break border-b border-[#E5E7EB]">
                       <td className="w-10 py-2.5 pr-3 align-top font-mono text-[11px] tabular-nums text-[#525252]">
                         {String(index + 1).padStart(2, '0')}
                       </td>
@@ -1299,121 +1167,35 @@ export const ProposalBuilderView: React.FC<ProposalBuilderViewProps> = ({
                   ))}
                   {activeProposal.options.supervision && (
                     <tr className="kp-print-avoid-break border-b border-[#E5E7EB] bg-[#F8F9FA]">
-                      <td className="w-10 py-2.5 pr-3 align-top font-mono text-[11px] text-[#0A0A0A]">
-                        +
-                      </td>
-                      <td className="py-2.5 font-medium text-[#0A0A0A]">
-                        Авторский надзор (выезды на объект, контроль соответствия проекту, уточнение узлов)
-                      </td>
-                      <td className="w-24 py-2.5 pl-3 text-right font-mono text-[11px] text-[#0A0A0A]">
-                        Доп. опция
-                      </td>
+                      <td className="w-10 py-2.5 pr-3 font-mono text-[11px] text-[#0A0A0A]">+</td>
+                      <td className="py-2.5 font-medium text-[#0A0A0A]">Авторский надзор</td>
+                      <td className="w-24 py-2.5 pl-3 text-right font-mono text-[11px]">Доп. опция</td>
                     </tr>
                   )}
                   {activeProposal.options.sourcing && (
                     <tr className="kp-print-avoid-break border-b border-[#E5E7EB] bg-[#F8F9FA]">
-                      <td className="w-10 py-2.5 pr-3 align-top font-mono text-[11px] text-[#0A0A0A]">
-                        +
-                      </td>
-                      <td className="py-2.5 font-medium text-[#0A0A0A]">
-                        Комплектация объекта (подбор поставщиков, сметы, график закупок и поставок)
-                      </td>
-                      <td className="w-24 py-2.5 pl-3 text-right font-mono text-[11px] text-[#0A0A0A]">
-                        Доп. опция
-                      </td>
+                      <td className="w-10 py-2.5 pr-3 font-mono text-[11px] text-[#0A0A0A]">+</td>
+                      <td className="py-2.5 font-medium text-[#0A0A0A]">Комплектация объекта</td>
+                      <td className="w-24 py-2.5 pl-3 text-right font-mono text-[11px]">Доп. опция</td>
                     </tr>
                   )}
                 </tbody>
               </table>
             </section>
 
-            {/* Section 02: Transparent Cost Estimate */}
+            {/* Section 02: Cost Estimate & Payment Schedule */}
             <section className="kp-print-avoid-break mt-7">
               <div className="mb-2.5 flex items-baseline justify-between border-b border-[#111827] pb-1.5">
                 <h3 className="text-xs font-bold tracking-[0.06em] text-[#0A0A0A]">
-                  02. РАСЧЁТ СТОИМОСТИ ПРОЕКТА
+                  02. РАСЧЁТ СТОИМОСТИ И ГРАФИК ПЛАТЕЖЕЙ
                 </h3>
-                <span className="font-mono text-[11px] text-[#525252]">Валюта: RUB (₽)</span>
               </div>
 
               <table className="w-full border-collapse text-xs">
                 <thead>
                   <tr className="border-b border-[#E5E7EB] bg-[#F8F9FA] text-[11px] text-[#525252]">
-                    <th className="px-3 py-2 text-left font-medium">Наименование</th>
-                    <th className="px-3 py-2 text-right font-medium">Площадь</th>
-                    <th className="px-3 py-2 text-right font-medium">Ставка</th>
-                    <th className="px-3 py-2 text-right font-medium">Сумма</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr className="kp-print-avoid-break border-b border-[#E5E7EB]">
-                    <td className="px-3 py-3 font-medium text-[#0A0A0A]">
-                      Дизайн-проект — «{activePreset.title}»
-                    </td>
-                    <td className="px-3 py-3 text-right font-mono tabular-nums text-[#0A0A0A]">
-                      {calc.safeArea} м²
-                    </td>
-                    <td className="px-3 py-3 text-right font-mono tabular-nums text-[#0A0A0A]">
-                      {formatCurrency(activeProposal.ratePerSqm)}/м²
-                    </td>
-                    <td className="px-3 py-3 text-right font-mono font-semibold tabular-nums text-[#0A0A0A]">
-                      {formatCurrency(calc.baseTotal)}
-                    </td>
-                  </tr>
-
-                  {calc.discountAmount > 0 && (
-                    <tr className="kp-print-avoid-break border-b border-[#E5E7EB]">
-                      <td className="px-3 py-2.5 text-[#525252]" colSpan={3}>
-                        Персональная скидка / округление по договору (−{calc.discountPercent}%)
-                      </td>
-                      <td className="px-3 py-2.5 text-right font-mono font-semibold tabular-nums text-[#15803D]">
-                        −{formatCurrency(calc.discountAmount)}
-                      </td>
-                    </tr>
-                  )}
-
-                  {calc.finalTotal > calc.baseTotal && (
-                    <tr className="kp-print-avoid-break border-b border-[#E5E7EB]">
-                      <td className="px-3 py-2.5 text-[#525252]" colSpan={3}>
-                        Корректировка стоимости (дополнительный объём / сложность)
-                      </td>
-                      <td className="px-3 py-2.5 text-right font-mono font-semibold tabular-nums text-[#0A0A0A]">
-                        +{formatCurrency(calc.finalTotal - calc.baseTotal)}
-                      </td>
-                    </tr>
-                  )}
-
-                  <tr className="kp-print-avoid-break border-t-2 border-[#111827] bg-[#111827] text-white">
-                    <td className="px-3 py-3 text-xs font-bold tracking-[0.04em]" colSpan={3}>
-                      ИТОГО ПО ДОГОВОРУ
-                    </td>
-                    <td className="px-3 py-3 text-right font-mono text-base font-bold tabular-nums">
-                      {formatCurrency(calc.finalTotal)}
-                    </td>
-                  </tr>
-                </tbody>
-              </table>
-            </section>
-
-            {/* Section 03: Payment Schedule */}
-            <section className="mt-7">
-              <div className="mb-2.5 flex items-baseline justify-between border-b border-[#111827] pb-1.5">
-                <h3 className="text-xs font-bold tracking-[0.06em] text-[#0A0A0A]">
-                  03. ГРАФИК ЭТАПОВ И ПОРЯДОК ОПЛАТЫ
-                </h3>
-                <span className="font-mono text-[11px] text-[#525252]">
-                  {activeProposal.paymentTemplate === '30_50_20'
-                    ? 'Схема 30% / 50% / 20%'
-                    : 'Схема 50% / 50%'}
-                </span>
-              </div>
-
-              <table className="w-full border-collapse text-xs">
-                <thead>
-                  <tr className="border-b border-[#E5E7EB] bg-[#F8F9FA] text-[11px] text-[#525252]">
-                    <th className="px-3 py-2 text-left font-medium">Этап оплаты</th>
-                    <th className="px-3 py-2 text-right font-medium">Срок</th>
-                    <th className="px-3 py-2 text-right font-medium">Доля</th>
+                    <th className="px-3 py-2 text-left font-medium">Этап / Наименование</th>
+                    <th className="px-3 py-2 text-right font-medium">Срок / Доля</th>
                     <th className="px-3 py-2 text-right font-medium">Сумма</th>
                   </tr>
                 </thead>
@@ -1425,23 +1207,20 @@ export const ProposalBuilderView: React.FC<ProposalBuilderViewProps> = ({
                         row.isAdvance ? 'bg-[#F8F9FA]' : ''
                       }`}
                     >
-                      <td className="px-3 py-2.5 text-[#0A0A0A]">{row.label}</td>
-                      <td className="px-3 py-2.5 text-right font-mono tabular-nums text-[#525252] whitespace-nowrap">
-                        {row.workingDays}
+                      <td className="px-3 py-3 text-[#0A0A0A]">{row.label}</td>
+                      <td className="px-3 py-3 text-right font-mono tabular-nums text-[#525252] whitespace-nowrap">
+                        {row.percentLabel} · {row.workingDays}
                       </td>
-                      <td className="px-3 py-2.5 text-right font-mono tabular-nums text-[#525252] whitespace-nowrap">
-                        {row.percentLabel}
-                      </td>
-                      <td className="px-3 py-2.5 text-right font-mono font-semibold tabular-nums text-[#0A0A0A] whitespace-nowrap">
+                      <td className="px-3 py-3 text-right font-mono font-semibold tabular-nums text-[#0A0A0A] whitespace-nowrap">
                         {formatCurrency(row.amount)}
                       </td>
                     </tr>
                   ))}
-                  <tr className="kp-print-avoid-break border-t border-[#111827] bg-[#F8F9FA] font-semibold">
-                    <td className="px-3 py-2.5 text-[#0A0A0A]" colSpan={3}>
-                      Всего к оплате по договору
+                  <tr className="kp-print-avoid-break border-t-2 border-[#111827] bg-[#111827] text-white">
+                    <td className="px-3 py-3 text-xs font-bold tracking-[0.04em]" colSpan={2}>
+                      ИТОГО ПО ДОГОВОРУ ({calc.safeArea} м² × {formatCurrency(activeProposal.ratePerSqm)}/м²)
                     </td>
-                    <td className="px-3 py-2.5 text-right font-mono tabular-nums text-[#0A0A0A]">
+                    <td className="px-3 py-3 text-right font-mono text-base font-bold tabular-nums">
                       {formatCurrency(calc.finalTotal)}
                     </td>
                   </tr>
@@ -1449,32 +1228,28 @@ export const ProposalBuilderView: React.FC<ProposalBuilderViewProps> = ({
               </table>
             </section>
 
-            {/* Section 04: Conditions & Deliverables Format */}
-            <section className="kp-print-avoid-break mt-7">
-              <div className="mb-2.5 border-b border-[#111827] pb-1.5">
-                <h3 className="text-xs font-bold tracking-[0.06em] text-[#0A0A0A]">
-                  04. УСЛОВИЯ РАБОТЫ И ФОРМАТ ПЕРЕДАЧИ
-                </h3>
-              </div>
+            {/* Section 03: Outside project notes, What you get in hand, Bonus */}
+            <section className="kp-print-avoid-break mt-7 space-y-4 text-xs">
+              {activeProposal.outsideProjectNotes && (
+                <div className="border border-[#E5E7EB] p-4 bg-[#F8F9FA]">
+                  <div className="font-bold text-[#0A0A0A] mb-1">Вне проекта:</div>
+                  <p className="text-[#525252] leading-relaxed">{activeProposal.outsideProjectNotes}</p>
+                </div>
+              )}
 
-              <div className="grid grid-cols-1 border border-[#E5E7EB] text-xs sm:grid-cols-3">
-                <div className="border-b border-[#E5E7EB] p-3.5 sm:border-b-0 sm:border-r">
-                  <div className="text-[11px] text-[#525252]">Круги правок</div>
-                  <div className="mt-1 font-mono font-semibold tabular-nums text-[#0A0A0A]">
-                    {activeProposal.revisionRounds} круга на каждом этапе
-                  </div>
+              {activeProposal.whatYouGetInHand && (
+                <div className="border border-[#E5E7EB] p-4">
+                  <div className="font-bold text-[#0A0A0A] mb-1">Что вы получаете на руки:</div>
+                  <p className="text-[#525252] leading-relaxed">{activeProposal.whatYouGetInHand}</p>
                 </div>
-                <div className="border-b border-[#E5E7EB] p-3.5 sm:border-b-0 sm:border-r">
-                  <div className="text-[11px] text-[#525252]">Формат выдачи проекта</div>
-                  <div className="mt-1 font-semibold text-[#0A0A0A]">{albumFormatText}</div>
+              )}
+
+              {activeProposal.bonusNotes && (
+                <div className="border border-[#15803D] bg-[#F0FDF4] p-4">
+                  <div className="font-bold text-[#15803D] mb-1">БОНУС:</div>
+                  <p className="text-[#0A0A0A] leading-relaxed">{activeProposal.bonusNotes}</p>
                 </div>
-                <div className="p-3.5">
-                  <div className="text-[11px] text-[#525252]">Срок действия КП</div>
-                  <div className="mt-1 font-mono font-semibold tabular-nums text-[#0A0A0A]">
-                    {activeProposal.validDays} дней (до {formatDate(validUntilDate)})
-                  </div>
-                </div>
-              </div>
+              )}
             </section>
 
             {/* Footer & Signature Block */}
@@ -1483,10 +1258,7 @@ export const ProposalBuilderView: React.FC<ProposalBuilderViewProps> = ({
                 <div>
                   <LimurLogo className="h-12 w-auto shrink-0" />
                   <div className="mt-2 text-[11px] text-[#525252]">
-                    Архитектурное проектирование и дизайн интерьеров
-                  </div>
-                  <div className="mt-0.5 font-mono text-[11px] text-[#0A0A0A]">
-                    https://limurproject.ru
+                    Архитектурное проектирование и дизайн интерьеров · limurproject.ru
                   </div>
                   <div className="mt-6 flex items-end justify-between border-b border-[#111827] pb-1 text-[11px] text-[#525252]">
                     <span>Руководитель студии</span>

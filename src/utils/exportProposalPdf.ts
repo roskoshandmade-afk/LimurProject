@@ -6,6 +6,7 @@ import monoBoldUrl from '../assets/fonts/JetBrainsMono-Bold.ttf';
 import { CommercialProposal } from '../types';
 import { formatCurrency, formatDate } from './calculations';
 import { drawLimurLogoPdf } from './drawLimurLogoPdf';
+import { STUDIO_KP_TEMPLATES } from '../components/ProposalBuilderView';
 
 export interface ProposalPdfPaymentRow {
   key: string;
@@ -80,16 +81,6 @@ function normalizeUrl(url: string): string {
   return `https://${url}`;
 }
 
-function addCalendarDays(isoDate: string, days: number): string {
-  const base = isoDate ? new Date(isoDate) : new Date();
-  const next = new Date(base);
-  next.setDate(next.getDate() + Math.max(1, days || 14));
-  const y = next.getFullYear();
-  const m = String(next.getMonth() + 1).padStart(2, '0');
-  const d = String(next.getDate()).padStart(2, '0');
-  return `${y}-${m}-${d}`;
-}
-
 function sanitizeFileSegment(raw: string, fallback: string): string {
   const cleaned = raw
     .replace(/[/\\]+/g, '-')
@@ -118,7 +109,6 @@ function triggerBlobDownload(blob: Blob, fileName: string): void {
 
 export async function exportProposalPdf({
   proposal,
-  packageTitle,
   calc,
 }: ExportProposalPdfParams): Promise<string> {
   const fonts = await loadFonts();
@@ -130,7 +120,6 @@ export async function exportProposalPdf({
     compress: true,
   });
 
-  // Register embedded local Cyrillic fonts (100% offline, zero external CDN)
   doc.addFileToVFS('ArchSans-Regular.ttf', fonts.sansRegular);
   doc.addFont('ArchSans-Regular.ttf', 'ArchSans', 'normal');
   doc.addFileToVFS('ArchSans-Bold.ttf', fonts.sansBold);
@@ -143,13 +132,12 @@ export async function exportProposalPdf({
   const pageWidth = 210;
   const pageHeight = 297;
   const marginX = 15;
-  const contentW = pageWidth - marginX * 2; // 180mm
+  const contentW = pageWidth - marginX * 2;
   const bottomLimit = pageHeight - 20;
 
   const createdFormatted = formatDate(proposal.createdAt);
-  const validUntilIso = addCalendarDays(proposal.createdAt, proposal.validDays || 14);
-  const validUntilFormatted = formatDate(validUntilIso);
-  const albumFormatText = proposal.albumFormat?.trim() || 'PDF + печатный альбом А3';
+  const activeTemplate = STUDIO_KP_TEMPLATES[proposal.templateChoice || 'template_3_stages'] || STUDIO_KP_TEMPLATES.template_3_stages;
+  const packageTitle = activeTemplate.title;
 
   let y = 14;
 
@@ -163,15 +151,12 @@ export async function exportProposalPdf({
     }
   };
 
-  // =========================================================================
-  // 1. ARCHITECTURAL MASTHEAD (LI.MUR PROJECT RECTANGULAR BRAND MARK)
-  // =========================================================================
+  // 1. MASTHEAD
   doc.setDrawColor(10, 10, 10);
   doc.setLineWidth(0.8);
   doc.line(marginX, y, marginX + contentW, y);
   y += 4;
 
-  // Left: Official full logo LI.MUR PROJECT — «твой интерьер» + subtitle
   const mastheadLogo = await drawLimurLogoPdf(doc, marginX, y, 36);
 
   doc.setFont('ArchSans', 'normal');
@@ -183,7 +168,6 @@ export async function exportProposalPdf({
     y + mastheadLogo.heightMm + 3.4
   );
 
-  // Right: Document badge, KP number, date & validity
   doc.setFont('ArchSans', 'bold');
   doc.setFontSize(7.5);
   doc.setTextColor(82, 82, 82);
@@ -197,12 +181,7 @@ export async function exportProposalPdf({
   doc.setFont('ArchMono', 'normal');
   doc.setFontSize(7.5);
   doc.setTextColor(82, 82, 82);
-  doc.text(
-    `от ${createdFormatted}  ·  действительно до ${validUntilFormatted}`,
-    marginX + contentW,
-    y + 16,
-    { align: 'right' }
-  );
+  doc.text(`от ${createdFormatted}`, marginX + contentW, y + 16, { align: 'right' });
 
   y += mastheadLogo.heightMm + 6.4;
   doc.setDrawColor(10, 10, 10);
@@ -210,9 +189,7 @@ export async function exportProposalPdf({
   doc.line(marginX, y, marginX + contentW, y);
   y += 6;
 
-  // =========================================================================
-  // 2. OBJECT & CLIENT PASSPORT (2x2 ARCHITECTURAL GRID)
-  // =========================================================================
+  // 2. PASSPORT GRID
   const halfW = contentW / 2;
   const padX = 3.5;
 
@@ -228,10 +205,7 @@ export async function exportProposalPdf({
 
   const clientNameLines = doc.splitTextToSize(clientNameText, halfW - padX * 2) as string[];
   const objectTitleLines = doc.splitTextToSize(objectTitleText, halfW - padX * 2) as string[];
-  const row1H = Math.max(
-    18,
-    9 + Math.max(clientNameLines.length, objectTitleLines.length) * 4.4 + 4.5
-  );
+  const row1H = Math.max(18, 9 + Math.max(clientNameLines.length, objectTitleLines.length) * 4.4 + 4.5);
 
   const pkgTitleLines = doc.splitTextToSize(packageTitle, halfW - padX * 2) as string[];
   const row2H = Math.max(17, 9 + pkgTitleLines.length * 4.4 + 4.5);
@@ -243,11 +217,9 @@ export async function exportProposalPdf({
   doc.setLineWidth(0.3);
   doc.rect(marginX, y, contentW, gridH, 'FD');
 
-  // Inner cross hairlines
   doc.line(marginX + halfW, y, marginX + halfW, y + gridH);
   doc.line(marginX, y + row1H, marginX + contentW, y + row1H);
 
-  // Cell 1,1: Client
   doc.setFont('ArchSans', 'normal');
   doc.setFontSize(7.2);
   doc.setTextColor(82, 82, 82);
@@ -265,7 +237,6 @@ export async function exportProposalPdf({
     doc.text(clientPhoneText, marginX + padX, y + 9.8 + clientNameLines.length * 4.3 + 0.5);
   }
 
-  // Cell 1,2: Object
   doc.setFont('ArchSans', 'normal');
   doc.setFontSize(7.2);
   doc.setTextColor(82, 82, 82);
@@ -280,14 +251,9 @@ export async function exportProposalPdf({
     doc.setFont('ArchSans', 'normal');
     doc.setFontSize(7.8);
     doc.setTextColor(82, 82, 82);
-    doc.text(
-      objectMetaText,
-      marginX + halfW + padX,
-      y + 9.8 + objectTitleLines.length * 4.3 + 0.5
-    );
+    doc.text(objectMetaText, marginX + halfW + padX, y + 9.8 + objectTitleLines.length * 4.3 + 0.5);
   }
 
-  // Cell 2,1: Area & optional measurement plan link
   const row2Y = y + row1H;
   doc.setFont('ArchSans', 'normal');
   doc.setFontSize(7.2);
@@ -310,11 +276,10 @@ export async function exportProposalPdf({
     });
   }
 
-  // Cell 2,2: Package & timeline
   doc.setFont('ArchSans', 'normal');
   doc.setFontSize(7.2);
   doc.setTextColor(82, 82, 82);
-  doc.text('Выбранный пакет и срок разработки', marginX + halfW + padX, row2Y + 4.8);
+  doc.text('Выбранный шаблон КП и срок', marginX + halfW + padX, row2Y + 4.8);
 
   doc.setFont('ArchSans', 'bold');
   doc.setFontSize(9.5);
@@ -324,27 +289,16 @@ export async function exportProposalPdf({
   doc.setFont('ArchMono', 'normal');
   doc.setFontSize(7.8);
   doc.setTextColor(82, 82, 82);
-  doc.text(
-    `Ориентировочно ~${calc.totalWorkingDays} рабочих дней`,
-    marginX + halfW + padX,
-    row2Y + 9.8 + pkgTitleLines.length * 4.3 + 0.5
-  );
+  doc.text(activeTemplate.durationLabel, marginX + halfW + padX, row2Y + 9.8 + pkgTitleLines.length * 4.3 + 0.5);
 
   y += gridH + 7;
 
-  // =========================================================================
-  // 3. SECTION 01: SCOPE OF WORK TABLE
-  // =========================================================================
+  // 3. SECTION 01: SCOPE OF WORK
   ensureSpace(22);
   doc.setFont('ArchSans', 'bold');
   doc.setFontSize(9);
   doc.setTextColor(10, 10, 10);
   doc.text('01. СОСТАВ ПРОЕКТНЫХ РАБОТ', marginX, y);
-
-  doc.setFont('ArchSans', 'normal');
-  doc.setFontSize(7.8);
-  doc.setTextColor(82, 82, 82);
-  doc.text(packageTitle, marginX + contentW, y, { align: 'right' });
 
   y += 2.2;
   doc.setDrawColor(17, 24, 39);
@@ -354,7 +308,7 @@ export async function exportProposalPdf({
 
   const deliverables = proposal.customDeliverables.length
     ? proposal.customDeliverables
-    : ['Состав работ по согласованию с заказчиком'];
+    : activeTemplate.deliverables;
 
   deliverables.forEach((item, idx) => {
     const wrapped = doc.splitTextToSize(item.trim() || '—', contentW - 36) as string[];
@@ -384,71 +338,14 @@ export async function exportProposalPdf({
     doc.line(marginX, y, marginX + contentW, y);
   });
 
-  const extraOptions: string[] = [];
-  if (proposal.options.supervision) {
-    extraOptions.push(
-      'Авторский надзор (выезды на объект, контроль соответствия проекту, уточнение узлов)'
-    );
-  }
-  if (proposal.options.sourcing) {
-    extraOptions.push(
-      'Комплектация объекта (подбор поставщиков, сметы, график закупок и поставок)'
-    );
-  }
-
-  extraOptions.forEach((optText) => {
-    const wrapped = doc.splitTextToSize(optText, contentW - 38) as string[];
-    const rowH = Math.max(7.4, wrapped.length * 4 + 3.4);
-    ensureSpace(rowH + 2);
-
-    doc.setFillColor(248, 249, 250);
-    doc.rect(marginX, y, contentW, rowH, 'F');
-
-    const textY = y + 4.5;
-
-    doc.setFont('ArchMono', 'bold');
-    doc.setFontSize(8);
-    doc.setTextColor(10, 10, 10);
-    doc.text('+', marginX + 2.5, textY);
-
-    doc.setFont('ArchSans', 'bold');
-    doc.setFontSize(8.2);
-    doc.setTextColor(10, 10, 10);
-    doc.text(wrapped, marginX + 11, textY);
-
-    doc.setFont('ArchMono', 'normal');
-    doc.setFontSize(7.5);
-    doc.setTextColor(17, 24, 39);
-    doc.text('Доп. опция', marginX + contentW - 2, textY, { align: 'right' });
-
-    y += rowH;
-    doc.setDrawColor(229, 231, 235);
-    doc.setLineWidth(0.2);
-    doc.line(marginX, y, marginX + contentW, y);
-  });
-
   y += 7.5;
 
-  // =========================================================================
   // 4. SECTION 02: COST ESTIMATE & PAYMENT SCHEDULE
-  // =========================================================================
   ensureSpace(46);
   doc.setFont('ArchSans', 'bold');
   doc.setFontSize(9);
   doc.setTextColor(10, 10, 10);
   doc.text('02. РАСЧЁТ СТОИМОСТИ И ГРАФИК ПЛАТЕЖЕЙ', marginX, y);
-
-  doc.setFont('ArchMono', 'normal');
-  doc.setFontSize(7.5);
-  doc.setTextColor(82, 82, 82);
-  doc.text(
-    proposal.paymentTemplate === '30_50_20'
-      ? 'RUB (₽)  ·  Схема 30% / 50% / 20%'
-      : 'RUB (₽)  ·  Схема 50% / 50%',
-    marginX + contentW,
-    y,
-    { align: 'right' }
-  );
 
   y += 2.2;
   doc.setDrawColor(17, 24, 39);
@@ -456,116 +353,6 @@ export async function exportProposalPdf({
   doc.line(marginX, y, marginX + contentW, y);
   y += 0.5;
 
-  // --- 2A. Cost Estimate Table ---
-  const estCols = {
-    name: marginX + 2.5,
-    areaRight: marginX + 114,
-    rateRight: marginX + 145,
-    sumRight: marginX + contentW - 2.5,
-  };
-
-  doc.setFillColor(248, 249, 250);
-  doc.rect(marginX, y, contentW, 6.5, 'F');
-  doc.setFont('ArchSans', 'bold');
-  doc.setFontSize(7.4);
-  doc.setTextColor(82, 82, 82);
-  doc.text('Наименование', estCols.name, y + 4.3);
-  doc.text('Площадь', estCols.areaRight, y + 4.3, { align: 'right' });
-  doc.text('Ставка', estCols.rateRight, y + 4.3, { align: 'right' });
-  doc.text('Сумма', estCols.sumRight, y + 4.3, { align: 'right' });
-  y += 6.5;
-
-  doc.setDrawColor(229, 231, 235);
-  doc.setLineWidth(0.2);
-  doc.line(marginX, y, marginX + contentW, y);
-
-  // Base estimate row
-  const estTitle = doc.splitTextToSize(`Дизайн-проект — «${packageTitle}»`, 92) as string[];
-  const estRowH = Math.max(8, estTitle.length * 4.2 + 3.8);
-  const estTextY = y + 5;
-
-  doc.setFont('ArchSans', 'bold');
-  doc.setFontSize(8.3);
-  doc.setTextColor(10, 10, 10);
-  doc.text(estTitle, estCols.name, estTextY);
-
-  doc.setFont('ArchMono', 'normal');
-  doc.setFontSize(8.2);
-  doc.text(`${calc.safeArea} м²`, estCols.areaRight, estTextY, { align: 'right' });
-  doc.text(`${formatCurrency(proposal.ratePerSqm)}/м²`, estCols.rateRight, estTextY, {
-    align: 'right',
-  });
-
-  doc.setFont('ArchMono', 'bold');
-  doc.text(formatCurrency(calc.baseTotal), estCols.sumRight, estTextY, { align: 'right' });
-
-  y += estRowH;
-  doc.setDrawColor(229, 231, 235);
-  doc.line(marginX, y, marginX + contentW, y);
-
-  // Discount or adjustment row
-  if (calc.discountAmount > 0) {
-    const discRowH = 7.4;
-    doc.setFont('ArchSans', 'normal');
-    doc.setFontSize(8);
-    doc.setTextColor(82, 82, 82);
-    doc.text(
-      `Персональная скидка / округление по договору (−${calc.discountPercent}%)`,
-      estCols.name,
-      y + 4.8
-    );
-
-    doc.setFont('ArchMono', 'bold');
-    doc.setFontSize(8.3);
-    doc.setTextColor(21, 128, 61);
-    doc.text(`−${formatCurrency(calc.discountAmount)}`, estCols.sumRight, y + 4.8, {
-      align: 'right',
-    });
-
-    y += discRowH;
-    doc.setDrawColor(229, 231, 235);
-    doc.line(marginX, y, marginX + contentW, y);
-  } else if (calc.finalTotal > calc.baseTotal) {
-    const adjRowH = 7.4;
-    doc.setFont('ArchSans', 'normal');
-    doc.setFontSize(8);
-    doc.setTextColor(82, 82, 82);
-    doc.text(
-      'Корректировка стоимости (дополнительный объём / сложность)',
-      estCols.name,
-      y + 4.8
-    );
-
-    doc.setFont('ArchMono', 'bold');
-    doc.setFontSize(8.3);
-    doc.setTextColor(10, 10, 10);
-    doc.text(`+${formatCurrency(calc.finalTotal - calc.baseTotal)}`, estCols.sumRight, y + 4.8, {
-      align: 'right',
-    });
-
-    y += adjRowH;
-    doc.setDrawColor(229, 231, 235);
-    doc.line(marginX, y, marginX + contentW, y);
-  }
-
-  // Inverted charcoal total bar
-  const totalBarH = 9.2;
-  doc.setFillColor(17, 24, 39);
-  doc.rect(marginX, y, contentW, totalBarH, 'F');
-
-  doc.setFont('ArchSans', 'bold');
-  doc.setFontSize(8.5);
-  doc.setTextColor(255, 255, 255);
-  doc.text('ИТОГО ПО ДОГОВОРУ', estCols.name, y + 5.9);
-
-  doc.setFont('ArchMono', 'bold');
-  doc.setFontSize(10.5);
-  doc.text(formatCurrency(calc.finalTotal), estCols.sumRight, y + 6, { align: 'right' });
-
-  y += totalBarH + 5;
-
-  // --- 2B. Payment Schedule Table ---
-  ensureSpace(22);
   const payCols = {
     stage: marginX + 2.5,
     daysRight: marginX + 124,
@@ -578,7 +365,7 @@ export async function exportProposalPdf({
   doc.setFont('ArchSans', 'bold');
   doc.setFontSize(7.4);
   doc.setTextColor(82, 82, 82);
-  doc.text('Этап оплаты', payCols.stage, y + 4.3);
+  doc.text('Этап оплаты / Назначение', payCols.stage, y + 4.3);
   doc.text('Срок', payCols.daysRight, y + 4.3, { align: 'right' });
   doc.text('Доля', payCols.pctRight, y + 4.3, { align: 'right' });
   doc.text('Сумма', payCols.amountRight, y + 4.3, { align: 'right' });
@@ -622,86 +409,62 @@ export async function exportProposalPdf({
     doc.line(marginX, y, marginX + contentW, y);
   });
 
-  // Schedule summary row
+  // Total summary bar
   ensureSpace(9);
   doc.setDrawColor(17, 24, 39);
   doc.setLineWidth(0.35);
   doc.line(marginX, y, marginX + contentW, y);
 
-  doc.setFillColor(248, 249, 250);
-  doc.rect(marginX, y + 0.2, contentW, 7.6, 'F');
+  doc.setFillColor(17, 24, 39);
+  doc.rect(marginX, y + 0.2, contentW, 8.5, 'F');
 
   doc.setFont('ArchSans', 'bold');
   doc.setFontSize(8.2);
-  doc.setTextColor(10, 10, 10);
-  doc.text('Всего к оплате по договору', payCols.stage, y + 5.1);
+  doc.setTextColor(255, 255, 255);
+  doc.text(`ИТОГО ПО ДОГОВОРУ (${calc.safeArea} м² × ${formatCurrency(proposal.ratePerSqm)}/м²)`, payCols.stage, y + 5.5);
 
   doc.setFont('ArchMono', 'bold');
-  doc.setFontSize(8.8);
-  doc.text(formatCurrency(calc.finalTotal), payCols.amountRight, y + 5.1, { align: 'right' });
+  doc.setFontSize(9.5);
+  doc.text(formatCurrency(calc.finalTotal), payCols.amountRight, y + 5.5, { align: 'right' });
 
-  y += 14.5;
+  y += 15;
 
-  // =========================================================================
-  // 5. SECTION 03: WORK CONDITIONS & FORMAT
-  // =========================================================================
-  ensureSpace(24);
-  doc.setFont('ArchSans', 'bold');
-  doc.setFontSize(9);
-  doc.setTextColor(10, 10, 10);
-  doc.text('03. УСЛОВИЯ РАБОТЫ И ФОРМАТ ПЕРЕДАЧИ', marginX, y);
-  y += 2.2;
-  doc.setDrawColor(17, 24, 39);
-  doc.setLineWidth(0.45);
-  doc.line(marginX, y, marginX + contentW, y);
-  y += 3;
+  // 5. OUTSIDE PROJECT, WHAT YOU GET IN HAND, BONUS
+  ensureSpace(35);
+  const sectionsToPrint = [
+    { title: 'Вне проекта:', text: proposal.outsideProjectNotes || activeTemplate.outsideProjectNotes },
+    { title: 'Что вы получаете на руки:', text: proposal.whatYouGetInHand || activeTemplate.whatYouGetInHand },
+  ];
+  if (proposal.bonusNotes) {
+    sectionsToPrint.push({ title: 'БОНУС:', text: proposal.bonusNotes });
+  }
 
-  const thirdW = contentW / 3;
-  const formatLines = doc.splitTextToSize(albumFormatText, thirdW - 6) as string[];
-  const condH = Math.max(15.5, 9 + formatLines.length * 4.1 + 2.5);
+  sectionsToPrint.forEach(({ title, text }) => {
+    if (!text) return;
+    const bodyLines = doc.splitTextToSize(text, contentW - 6) as string[];
+    const boxH = Math.max(14, 6 + bodyLines.length * 4.2 + 3);
+    ensureSpace(boxH + 3);
 
-  doc.setFillColor(255, 255, 255);
-  doc.setDrawColor(229, 231, 235);
-  doc.setLineWidth(0.3);
-  doc.rect(marginX, y, contentW, condH, 'FD');
-  doc.line(marginX + thirdW, y, marginX + thirdW, y + condH);
-  doc.line(marginX + thirdW * 2, y, marginX + thirdW * 2, y + condH);
+    doc.setFillColor(248, 249, 250);
+    doc.setDrawColor(229, 231, 235);
+    doc.rect(marginX, y, contentW, boxH, 'FD');
 
-  // Col 1: Revisions
-  doc.setFont('ArchSans', 'normal');
-  doc.setFontSize(7.2);
-  doc.setTextColor(82, 82, 82);
-  doc.text('Круги правок', marginX + 3, y + 4.8);
-  doc.setFont('ArchMono', 'bold');
-  doc.setFontSize(8.3);
-  doc.setTextColor(10, 10, 10);
-  doc.text(`${proposal.revisionRounds} круга на каждом этапе`, marginX + 3, y + 10.2);
+    doc.setFont('ArchSans', 'bold');
+    doc.setFontSize(8);
+    doc.setTextColor(10, 10, 10);
+    doc.text(title, marginX + 3, y + 4.5);
 
-  // Col 2: Album Format
-  doc.setFont('ArchSans', 'normal');
-  doc.setFontSize(7.2);
-  doc.setTextColor(82, 82, 82);
-  doc.text('Формат выдачи проекта', marginX + thirdW + 3, y + 4.8);
-  doc.setFont('ArchSans', 'bold');
-  doc.setFontSize(8.3);
-  doc.setTextColor(10, 10, 10);
-  doc.text(formatLines, marginX + thirdW + 3, y + 10.2);
+    doc.setFont('ArchSans', 'normal');
+    doc.setFontSize(7.8);
+    doc.setTextColor(82, 82, 82);
+    doc.text(bodyLines, marginX + 3, y + 9);
 
-  // Col 3: Validity
-  doc.setFont('ArchSans', 'normal');
-  doc.setFontSize(7.2);
-  doc.setTextColor(82, 82, 82);
-  doc.text('Срок действия КП', marginX + thirdW * 2 + 3, y + 4.8);
-  doc.setFont('ArchMono', 'bold');
-  doc.setFontSize(8.3);
-  doc.setTextColor(10, 10, 10);
-  doc.text(`${proposal.validDays} дн. (до ${validUntilFormatted})`, marginX + thirdW * 2 + 3, y + 10.2);
+    y += boxH + 4;
+  });
 
-  y += condH + 9;
+  y += 4;
 
-  // =========================================================================
-  // 6. SIGNATURE & CONTACTS BLOCK
-  // =========================================================================
+  // 6. SIGNATURE BLOCK
   ensureSpace(48);
   doc.setDrawColor(10, 10, 10);
   doc.setLineWidth(0.6);
@@ -711,17 +474,12 @@ export async function exportProposalPdf({
   const sigColW = (contentW - 14) / 2;
   const rightColX = marginX + sigColW + 14;
 
-  // Left: Studio block with compact full LI.MUR PROJECT logo
   const footerLogo = await drawLimurLogoPdf(doc, marginX, y, 24);
 
   doc.setFont('ArchSans', 'normal');
   doc.setFontSize(7.8);
   doc.setTextColor(82, 82, 82);
-  doc.text(
-    'Архитектурное проектирование и дизайн интерьеров',
-    marginX,
-    y + footerLogo.heightMm + 3.2
-  );
+  doc.text('Архитектурное проектирование и дизайн интерьеров', marginX, y + footerLogo.heightMm + 3.2);
 
   doc.setFont('ArchMono', 'normal');
   doc.setFontSize(7.8);
@@ -730,7 +488,6 @@ export async function exportProposalPdf({
     url: 'https://limurproject.ru',
   });
 
-  // Right: Client approval block
   doc.setFont('ArchSans', 'bold');
   doc.setFontSize(9);
   doc.setTextColor(10, 10, 10);
@@ -748,7 +505,6 @@ export async function exportProposalPdf({
     doc.text('Статус: Согласовано', rightColX, y + 12.2);
   }
 
-  // Signature hairlines
   const sigLineY = y + footerLogo.heightMm + 16;
   doc.setDrawColor(17, 24, 39);
   doc.setLineWidth(0.3);
@@ -764,9 +520,7 @@ export async function exportProposalPdf({
   doc.text('Заказчик', rightColX, sigLineY + 3.8);
   doc.text('Подпись / дата', rightColX + sigColW, sigLineY + 3.8, { align: 'right' });
 
-  // =========================================================================
-  // 7. EDITORIAL FOOTER ON EVERY PAGE
-  // =========================================================================
+  // 7. FOOTER ON EVERY PAGE
   const totalPages = doc.getNumberOfPages();
   for (let p = 1; p <= totalPages; p++) {
     doc.setPage(p);
@@ -789,7 +543,6 @@ export async function exportProposalPdf({
     doc.text(`Стр. ${p} / ${totalPages}`, marginX + contentW, footerY, { align: 'right' });
   }
 
-  // Build safe filename & trigger guaranteed Blob download (works in iframe, GitHub Pages, iOS/Android)
   const safeNum = sanitizeFileSegment(proposal.number, 'КП');
   const safeObj = sanitizeFileSegment(proposal.objectTitle.trim(), 'Объект');
   const fileName = `${safeNum}_${safeObj}_LIMUR_PROJECT.pdf`;

@@ -920,9 +920,9 @@ export default function App() {
 
   // Commercial Proposals CRUD & Conversion
   const handleCreateProposal = () => {
-    const defaultPkg = PROPOSAL_PACKAGE_PRESETS.full;
     const defaultArea = 80;
-    const defaultTotal = defaultArea * defaultPkg.defaultRate;
+    const defaultRate = 2500;
+    const defaultTotal = defaultArea * defaultRate;
 
     const nextProposal: CommercialProposal = {
       id: createId('kp'),
@@ -935,22 +935,26 @@ export default function App() {
       city: 'Москва',
       objectType: 'residential',
       areaSqm: defaultArea,
-      ratePerSqm: defaultPkg.defaultRate,
+      ratePerSqm: defaultRate,
       discountAmount: 0,
       finalContractTotal: defaultTotal,
       hasMeasurementAdvance: true,
       measurementAdvanceAmount: 10000,
-      paymentTemplate: '30_50_20',
-      packageType: 'full',
-      customDeliverables: [...defaultPkg.deliverables],
+      templateChoice: 'template_3_stages',
+      customDeliverables: [
+        'Концептуальное предложение на базе аналогов по каждой зоне',
+        'Комплект дизайн-проекта (план обмерный, схема планировочных решений при наличии зонирующих простенков, расстановка мебельного оборудования, привязка сантехнического оборудования)',
+        'Выезд по салонам (подбор плитки, сантехники, отделочного материала) и 3D-визуализация санузлов и зоны кухни',
+        'Отрисовка всех помещений в 3D-формате + правки в рамках оговоренной концепции',
+        'Комплект дизайн-проекта в полном объеме и ведомость использованного оборудования',
+      ],
+      outsideProjectNotes: 'выезд на объект для консультации и замеров; выезд по салонам и подбор позиций в процессе работы над проектом; выезд на объект после утверждения проекта (для обсуждения реализации со строительной бригадой).',
+      whatYouGetInHand: 'Печать проектного альбома в двух экземплярах. Альбом дизайн-проекта включает графические и текстовые материалы, отражающие концепцию, планировочные и стилистические решения, а также схемы размещения оборудования и элементов интерьера, ведомость использованного оборудования и материалов и 3D-визуализации всех помещений.',
       options: {
         supervision: false,
         sourcing: false,
       },
       measurementPlanUrl: '',
-      revisionRounds: 2,
-      validDays: 14,
-      albumFormat: 'PDF + печатный альбом А3',
     };
 
     applyLocalChange((prev) => ({

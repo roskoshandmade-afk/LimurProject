@@ -8,12 +8,7 @@ export type AllocationBasis = 'area' | 'hours';
 
 export type DelayReason = 'none' | 'client' | 'studio';
 
-export type PaymentSchemeTemplate = '3-stage-30-50-20' | '2-stage-50-50' | 'custom';
-
-export type CommercialProposalStatus = 'draft' | 'sent' | 'approved';
-export type CommercialProposalObjectType = 'residential' | 'commercial';
-export type CommercialProposalPaymentTemplate = '30_50_20' | '50_50';
-export type CommercialProposalPackageType = 'planning' | 'technical' | 'full';
+export type CommercialProposalTemplateChoice = 'template_3_stages' | 'template_2_stages';
 
 export interface CommercialProposal {
   id: string;
@@ -31,18 +26,23 @@ export interface CommercialProposal {
   finalContractTotal: number;
   hasMeasurementAdvance: boolean;
   measurementAdvanceAmount: number;
-  paymentTemplate: CommercialProposalPaymentTemplate;
-  packageType: CommercialProposalPackageType;
+  templateChoice: CommercialProposalTemplateChoice;
   customDeliverables: string[];
+  outsideProjectNotes: string;
+  whatYouGetInHand: string;
+  bonusNotes?: string;
   options: {
     supervision: boolean;
     sourcing: boolean;
   };
   measurementPlanUrl: string;
-  revisionRounds: number;
-  validDays: number;
-  albumFormat?: string;
   convertedProjectId?: string;
+  // Backward compatibility optional fields
+  paymentTemplate?: CommercialProposalPaymentTemplate;
+  packageType?: CommercialProposalPackageType;
+  revisionRounds?: number;
+  validDays?: number;
+  albumFormat?: string;
 }
 
 export type ExpenseCategory =
