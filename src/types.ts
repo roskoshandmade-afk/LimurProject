@@ -8,7 +8,17 @@ export type AllocationBasis = 'area' | 'hours';
 
 export type DelayReason = 'none' | 'client' | 'studio';
 
+export type CommercialProposalStatus = 'draft' | 'sent' | 'approved';
+
+export type CommercialProposalObjectType = 'residential' | 'commercial';
+
 export type CommercialProposalTemplateChoice = 'template_3_stages' | 'template_2_stages';
+
+export type CommercialProposalPaymentTemplate = '30_50_20' | '50_50' | string;
+
+export type CommercialProposalPackageType = 'base' | 'standard' | 'premium' | string;
+
+export type PaymentSchemeTemplate = '3-stage-30-50-20' | '2-stage-50-50' | 'custom';
 
 export interface CommercialProposal {
   id: string;

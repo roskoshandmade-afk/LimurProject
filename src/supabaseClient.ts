@@ -24,7 +24,10 @@ function readNonEmpty(value: unknown): string {
 
 export function normalizeSupabaseUrl(rawUrl: string): string {
   if (!rawUrl || typeof rawUrl !== 'string') return '';
-  return rawUrl.trim().replace(/\/rest\/v1\/?$/i, '').replace(/\/+$/, '');
+  let cleaned = rawUrl.trim();
+  cleaned = cleaned.replace(/\/+$/, '');
+  cleaned = cleaned.replace(/\/rest\/v1\/?$/i, '');
+  return cleaned.replace(/\/+$/, '');
 }
 
 function isValidSupabaseUrl(url: string): boolean {
@@ -81,8 +84,8 @@ function readCustomConfigFromStorage(): { url: string; anonKey: string } | null 
       return null;
     }
 
-    // Prefer the working JWT anon key if localStorage kept an older sb_publishable_ override for this project
-    if (url === DEFAULT_SUPABASE_URL && isPublishableKey(anonKey)) {
+    // Always prefer the working canonical JWT anon key if localStorage has a publishable or non-JWT key for default project
+    if (isPublishableKey(anonKey) || (url === DEFAULT_SUPABASE_URL && !anonKey.startsWith('eyJ'))) {
       window.localStorage.removeItem(SUPABASE_CONFIG_STORAGE_KEY);
       return null;
     }
@@ -204,12 +207,9 @@ export function getSupabaseClient(): SupabaseClient | null {
  */
 export function recoverFromInvalidApiKey(): SupabaseClient | null {
   const current = getActiveSupabaseConfig();
+  const currentUrlNormalized = normalizeSupabaseUrl(current.url);
   const alreadyUsingDefaultJwt =
-    current.url === DEFAULT_SUPABASE_URL && current.anonKey === DEFAULT_SUPABASE_ANON_KEY;
-
-  if (alreadyUsingDefaultJwt) {
-    return null;
-  }
+    currentUrlNormalized === DEFAULT_SUPABASE_URL && current.anonKey === DEFAULT_SUPABASE_ANON_KEY;
 
   try {
     if (typeof window !== 'undefined' && window.localStorage) {
@@ -219,8 +219,12 @@ export function recoverFromInvalidApiKey(): SupabaseClient | null {
     // Ignore storage removal errors
   }
 
+  if (alreadyUsingDefaultJwt) {
+    return null;
+  }
+
   console.warn(
-    '[LIMUR PROJECT][Supabase] Cleared invalid API key override and switched to default JWT anon key.'
+    '[LIMUR PROJECT][Supabase] Cleared invalid API key override and switched to default working JWT anon key.'
   );
   supabase = createSupabaseClientForConfig(DEFAULT_SUPABASE_URL, DEFAULT_SUPABASE_ANON_KEY);
   return supabase;
@@ -229,10 +233,14 @@ export function recoverFromInvalidApiKey(): SupabaseClient | null {
 export function saveCustomSupabaseConfig(url: string, anonKey: string): SupabaseClient | null {
   const cleanUrl = normalizeSupabaseUrl(url);
   const cleanKey = anonKey.trim();
+  const effectiveKey =
+    cleanUrl === DEFAULT_SUPABASE_URL && isPublishableKey(cleanKey)
+      ? DEFAULT_SUPABASE_ANON_KEY
+      : cleanKey;
   try {
     window.localStorage.setItem(
       SUPABASE_CONFIG_STORAGE_KEY,
-      JSON.stringify({ url: cleanUrl, anonKey: cleanKey })
+      JSON.stringify({ url: cleanUrl, anonKey: effectiveKey })
     );
   } catch (err) {
     console.error(

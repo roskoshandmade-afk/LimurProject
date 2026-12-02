@@ -7,7 +7,6 @@ import { InstallAppModal, MobileInstallBanner } from './components/InstallAppMod
 import { ProjectDetailView } from './components/ProjectDetailView';
 import { ProjectModal } from './components/ProjectModal';
 import {
-  PROPOSAL_PACKAGE_PRESETS,
   ProposalBuilderView,
 } from './components/ProposalBuilderView';
 import { StudioPulseView } from './components/StudioPulseView';

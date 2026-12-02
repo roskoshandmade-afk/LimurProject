@@ -9,7 +9,11 @@ const DEFAULT_SUPABASE_ANON_KEY =
   'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Iml1ZnZyZHZ3cmN3eWZva2R2cGViIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTUzNjkyMDEsImV4cCI6MjExMDk0NTIwMX0.UMOLSYGZcx3V4RrQz4WMd4e1Mn9rFLakGVhS06mELg4';
 
 function normalizeUrl(raw: string): string {
-  const cleaned = raw.trim().replace(/\/rest\/v1\/?$/i, '').replace(/\/+$/, '');
+  if (!raw || typeof raw !== 'string') return DEFAULT_SUPABASE_URL;
+  let cleaned = raw.trim();
+  cleaned = cleaned.replace(/\/+$/, '');
+  cleaned = cleaned.replace(/\/rest\/v1\/?$/i, '');
+  cleaned = cleaned.replace(/\/+$/, '');
   const lower = cleaned.toLowerCase();
   if (
     !cleaned ||
@@ -24,12 +28,14 @@ function normalizeUrl(raw: string): string {
 }
 
 function resolvePublicKey(raw: string): string {
+  if (!raw || typeof raw !== 'string') return DEFAULT_SUPABASE_ANON_KEY;
   const cleaned = raw.trim();
   const lower = cleaned.toLowerCase();
   if (
     !cleaned ||
     cleaned.length < 15 ||
     lower.startsWith('sb_secret_') ||
+    lower.startsWith('sb_publishable_') ||
     lower.includes('your-anon-key') ||
     lower.includes('your_key') ||
     lower.includes('placeholder')
@@ -52,7 +58,7 @@ export default defineConfig(({mode}) => {
   );
 
   return {
-    base: '/LimurProject/',
+    base: '/',
     define: {
       __LIMUR_SUPABASE_URL__: JSON.stringify(supabaseUrl),
       __LIMUR_SUPABASE_ANON_KEY__: JSON.stringify(supabaseAnonKey),
@@ -85,6 +91,8 @@ export default defineConfig(({mode}) => {
       },
     },
     server: {
+      host: '0.0.0.0',
+      port: 3000,
       // HMR is disabled in AI Studio via DISABLE_HMR env var.
       // Do not modify—file watching is disabled to prevent flickering during agent edits.
       hmr: process.env.DISABLE_HMR !== 'true',

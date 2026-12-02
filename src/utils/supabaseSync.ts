@@ -3,6 +3,7 @@ import {
   createSupabaseClientForConfig,
   getActiveSupabaseConfig,
   getSupabaseClient,
+  normalizeSupabaseUrl,
   recoverFromInvalidApiKey,
   supabase,
 } from '../supabaseClient';
@@ -99,13 +100,17 @@ export function formatSupabaseError(
 }
 
 function isInvalidApiKeyError(err: PostgrestError | null | undefined, status?: number): boolean {
-  if (!err && status !== 401) return false;
+  if (!err && status !== 401 && status !== 403) return false;
   const msg = `${err?.message || ''} ${err?.hint || ''} ${err?.details || ''}`.toLowerCase();
   return (
     status === 401 ||
+    status === 403 ||
     msg.includes('invalid api key') ||
     msg.includes('apikey') ||
-    msg.includes('jwt')
+    msg.includes('jwt') ||
+    msg.includes('unauthorized') ||
+    msg.includes('not authorized') ||
+    msg.includes('token')
   );
 }
 
@@ -186,6 +191,15 @@ function normalizePayload(raw: unknown): AppData | null {
     return null;
   }
 
+  const safeProjects = candidate.projects.map((p) => ({
+    ...p,
+    links: p?.links || { proposalUrl: '', measurementUrl: '', folderUrl: '' },
+    costLines: Array.isArray(p?.costLines) ? p.costLines : [],
+    paymentStages: Array.isArray(p?.paymentStages) ? p.paymentStages : [],
+    workStages: Array.isArray(p?.workStages) ? p.workStages : [],
+    teamIds: Array.isArray(p?.teamIds) ? p.teamIds : [],
+  }));
+
   return {
     version: typeof candidate.version === 'number' ? candidate.version : 1,
     settings: {
@@ -198,7 +212,7 @@ function normalizePayload(raw: unknown): AppData | null {
           : 0,
     },
     team: candidate.team,
-    projects: candidate.projects,
+    projects: safeProjects,
     worklogs: Array.isArray(candidate.worklogs) ? candidate.worklogs : [],
     expenses: Array.isArray(candidate.expenses) ? candidate.expenses : [],
     studioExpenses: Array.isArray(candidate.studioExpenses) ? candidate.studioExpenses : [],
@@ -423,7 +437,9 @@ export async function testSupabaseConnection(
   error?: SupabaseSyncError;
 }> {
   const startedAt = performance.now();
-  const testClient = createSupabaseClientForConfig(url, anonKey);
+  const cleanUrl = normalizeSupabaseUrl(url);
+  const cleanKey = anonKey.trim();
+  const testClient = createSupabaseClientForConfig(cleanUrl, cleanKey);
   if (!testClient) {
     const formatted = formatSupabaseError(
       new Error(
