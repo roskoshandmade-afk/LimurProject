@@ -1,4 +1,4 @@
-name: Deploy LIMUR STUDIO OS to GitHub Pages
+name: Deploy LI.MUR PROJECT to GitHub Pages
 
 on:
   push:
@@ -27,16 +27,20 @@ jobs:
           node-version: '22'
 
       - name: Install dependencies
-        run: npm install --legacy-peer-deps
+        run: npm install --no-audit --no-fund --legacy-peer-deps
+
+      - name: TypeScript check
+        run: npm run lint
 
       - name: Build Vite application
         env:
           VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL || secrets.SUPABASE_URL || 'https://iufvrdvwrcwyfokdvpeb.supabase.co' }}
-          VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY || secrets.SUPABASE_ANON_KEY || 'sb_publishable_7lVcUR1YgUpediExSLBa1w_beRAcd4f' }}
+          VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY || secrets.SUPABASE_ANON_KEY || '' }}
         run: npm run build
 
       - name: Prepare GitHub Pages artifacts
         run: |
+          test -f dist/index.html
           touch dist/.nojekyll
           cp dist/index.html dist/404.html
 
