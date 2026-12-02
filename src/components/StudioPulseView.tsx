@@ -107,6 +107,10 @@ export const StudioPulseView: React.FC<StudioPulseViewProps> = ({
   const [allProjectsBudgetCostOpen, setAllProjectsBudgetCostOpen] = useState(true);
   const [teamSectionOpen, setTeamSectionOpen] = useState(true);
 
+  const projects = Array.isArray(data?.projects) ? data.projects : [];
+  const team = Array.isArray(data?.team) ? data.team : [];
+  const worklogs = Array.isArray(data?.worklogs) ? data.worklogs : [];
+
   const pulse = useMemo(() => calculateStudioPulse(data), [data]);
   const monthlyLedger = useMemo(
     () => calculateStudioCashAndMonthlyLedger(data, forecastMonth),
@@ -114,32 +118,33 @@ export const StudioPulseView: React.FC<StudioPulseViewProps> = ({
   );
 
   const demoProjects = useMemo(
-    () => data.projects.filter((p) => p.isDemo || p.name.includes('[ДЕМО]')),
-    [data.projects]
+    () => projects.filter((p) => Boolean(p?.isDemo) || (p?.name || '').includes('[ДЕМО]')),
+    [projects]
   );
 
   const filteredProjects = useMemo(() => {
-    return data.projects.filter((p) => {
+    return projects.filter((p) => {
+      if (!p) return false;
       if (onlyRisk && !pulse.projectAtRisk[p.id]) return false;
       if (statusFilter !== 'Все' && p.status !== statusFilter) return false;
       return true;
     });
-  }, [data.projects, statusFilter, onlyRisk, pulse.projectAtRisk]);
+  }, [projects, statusFilter, onlyRisk, pulse.projectAtRisk]);
 
   // Max financial value across all projects for normalized comparative chart
   const maxProjectChartValue = useMemo(() => {
     let maxVal = 1;
-    for (const p of data.projects) {
+    for (const p of projects) {
       const f = pulse.projectFinances[p.id];
       if (!f) continue;
       maxVal = Math.max(maxVal, f.contractTotal, f.paidTotal, f.totalCosts);
     }
     return maxVal;
-  }, [data.projects, pulse.projectFinances]);
+  }, [projects, pulse.projectFinances]);
 
   const studioCostSlices: DonutSlice[] = useMemo(
     () =>
-      pulse.studioCostBreakdown.map((item, idx) => ({
+      (pulse.studioCostBreakdown ?? []).map((item, idx) => ({
         id: item.group,
         label: item.group,
         value: item.amount,
@@ -161,14 +166,22 @@ export const StudioPulseView: React.FC<StudioPulseViewProps> = ({
 
   // Team Member Summary calculations («Сотрудники и объёмы»)
   const teamMemberSummaries = useMemo(() => {
-    return data.team.map((member) => {
-      const assignedProjects = data.projects.filter((p) => {
-        const inCostLines = (p.costLines || []).some(
-          (cl) =>
-            cl.memberId === member.id ||
-            cl.assigneeName.toLowerCase().includes(member.roleTitle.toLowerCase())
-        );
-        const inTeamIds = p.teamIds?.includes(member.id);
+    return team.map((member) => {
+      const roleLower = (member?.roleTitle || '').trim().toLowerCase();
+      const matchesCostLine = (cl: { memberId?: string; assigneeName?: string } | null | undefined) => {
+        if (!cl) return false;
+        if (cl.memberId && cl.memberId === member.id) return true;
+        if (roleLower.length > 0) {
+          return (cl.assigneeName || '').toLowerCase().includes(roleLower);
+        }
+        return false;
+      };
+
+      const assignedProjects = projects.filter((p) => {
+        if (!p) return false;
+        const costLines = Array.isArray(p.costLines) ? p.costLines : [];
+        const inCostLines = costLines.some(matchesCostLine);
+        const inTeamIds = Array.isArray(p.teamIds) && p.teamIds.includes(member.id);
         return inCostLines || inTeamIds;
       });
 
@@ -178,30 +191,31 @@ export const StudioPulseView: React.FC<StudioPulseViewProps> = ({
 
       for (const p of assignedProjects) {
         totalWorkloadSqm += Number(p.areaSqm) || 0;
-        const lines = (p.costLines || []).filter(
-          (cl) =>
-            cl.memberId === member.id ||
-            cl.assigneeName.toLowerCase().includes(member.roleTitle.toLowerCase())
-        );
+        const costLines = Array.isArray(p.costLines) ? p.costLines : [];
+        const lines = costLines.filter(matchesCostLine);
         for (const l of lines) {
-          const budget = l.budgetAmount || 0;
+          const budget = Number(l.budgetAmount) || 0;
           totalAssignedBudget += budget;
-          if ((l.paidDate || '').startsWith(forecastMonth) || (l.paidAmount || 0) > 0) {
-            paidForMonth += l.paidAmount || 0;
+          if ((l.paidDate || '').startsWith(forecastMonth) || (Number(l.paidAmount) || 0) > 0) {
+            paidForMonth += Number(l.paidAmount) || 0;
           }
         }
       }
 
       // Also check worklogs for this member in forecastMonth
-      const memberLogs = data.worklogs.filter(
-        (w) => w.memberId === member.id && w.month === forecastMonth
+      const memberLogs = worklogs.filter(
+        (w) => w && w.memberId === member.id && w.month === forecastMonth
       );
       const logPiecework = memberLogs.reduce((acc, w) => acc + (Number(w.pieceworkAmount) || 0), 0);
       totalAssignedBudget += logPiecework;
       paidForMonth += logPiecework;
 
-      if (assignedProjects.length === 0 && member.paymentType === 'salary' && member.monthlySalary > 0) {
-        totalAssignedBudget += member.monthlySalary;
+      if (
+        assignedProjects.length === 0 &&
+        member.paymentType === 'salary' &&
+        (Number(member.monthlySalary) || 0) > 0
+      ) {
+        totalAssignedBudget += Number(member.monthlySalary) || 0;
       }
 
       const remainingPayout = Math.max(0, totalAssignedBudget - paidForMonth);
@@ -215,7 +229,7 @@ export const StudioPulseView: React.FC<StudioPulseViewProps> = ({
         remainingPayout,
       };
     });
-  }, [data, forecastMonth]);
+  }, [projects, team, worklogs, forecastMonth]);
 
   const teamTotals = useMemo(() => {
     return teamMemberSummaries.reduce(
@@ -233,8 +247,8 @@ export const StudioPulseView: React.FC<StudioPulseViewProps> = ({
       <div className="flex flex-col justify-between gap-4 border-b-2 border-[#0A0A0A] pb-5 sm:gap-5 sm:pb-6 md:flex-row md:items-end">
         <div className="min-w-0">
           <div className="text-xs text-[#525252]">
-            Сводный аналитический дашборд · {data.projects.length}{' '}
-            {data.projects.length === 1 ? 'объект' : 'объектов'} ·{' '}
+            Сводный аналитический дашборд · {projects.length}{' '}
+            {projects.length === 1 ? 'объект' : 'объектов'} ·{' '}
             <span className="font-mono font-semibold tabular-nums text-[#0A0A0A]">
               {pulse.totalAreaSqm} м²
             </span>
@@ -337,7 +351,7 @@ export const StudioPulseView: React.FC<StudioPulseViewProps> = ({
         {filteredProjects.length === 0 ? (
           <div className="border border-[#0A0A0A] bg-white px-6 py-12 text-center">
             <p className="text-sm font-semibold text-[#0A0A0A]">
-              {data.projects.length === 0
+              {projects.length === 0
                 ? 'Список проектов пуст'
                 : onlyRisk
                 ? 'Проблемных объектов в зоне риска нет'
@@ -495,15 +509,15 @@ export const StudioPulseView: React.FC<StudioPulseViewProps> = ({
         </div>
 
         {/* Studio-Wide Summary Charts (Comparison Across Projects + Cost Structure Donut) */}
-        {data.projects.length > 0 && (
+        {projects.length > 0 && (
           <div className="grid grid-cols-1 gap-5 sm:gap-6 xl:grid-cols-12">
             {/* Chart A: Collapsible Horizontal 3-Bar Comparison Across All Projects */}
             <div className="min-w-0 overflow-hidden border border-[#0A0A0A] bg-white p-4 sm:p-6 xl:col-span-7">
               <div className="flex items-start justify-between gap-3 border-b border-[#0A0A0A] pb-3.5">
                 <div className="min-w-0">
                   <div className="text-[11px] text-[#525252]">
-                    Сравнительный срез · {data.projects.length}{' '}
-                    {data.projects.length === 1 ? 'объект' : 'объектов'}
+                    Сравнительный срез · {projects.length}{' '}
+                    {projects.length === 1 ? 'объект' : 'объектов'}
                   </div>
                   <h2 className="mt-0.5 text-sm font-bold leading-snug tracking-tight text-[#0A0A0A] sm:text-base">
                     Бюджет КП vs Получено vs Затраты по объектам
@@ -566,8 +580,9 @@ export const StudioPulseView: React.FC<StudioPulseViewProps> = ({
 
               {allProjectsBudgetCostOpen && (
                 <div className="mt-4 divide-y divide-[#D4D4D4]">
-                  {data.projects.map((project) => {
+                  {projects.map((project) => {
                     const fin = pulse.projectFinances[project.id];
+                    if (!fin) return null;
                     const kpW = (fin.contractTotal / maxProjectChartValue) * 100;
                     const paidW = (fin.paidTotal / maxProjectChartValue) * 100;
                     const costW = (fin.totalCosts / maxProjectChartValue) * 100;

@@ -23,27 +23,31 @@ export const STUDIO_EXPENSE_CATEGORIES: StudioExpenseCategory[] = [
 ];
 
 export function formatCurrency(value: number): string {
-  const rounded = Math.round(value);
-  return new Intl.NumberFormat('ru-RU', {
-    maximumFractionDigits: 0,
-  }).format(rounded) + ' ₽';
+  const safeVal = Number.isFinite(value) ? value : 0;
+  const rounded = Math.round(safeVal);
+  return (
+    new Intl.NumberFormat('ru-RU', {
+      maximumFractionDigits: 0,
+    }).format(rounded) + ' ₽'
+  );
 }
 
 export function formatNumber(value: number, maxDecimals = 1): string {
+  const safeVal = Number.isFinite(value) ? value : 0;
   return new Intl.NumberFormat('ru-RU', {
     maximumFractionDigits: maxDecimals,
-  }).format(value);
+  }).format(safeVal);
 }
 
 export function formatDate(dateStr: string): string {
-  if (!dateStr) return '—';
+  if (typeof dateStr !== 'string' || !dateStr) return '—';
   const parts = dateStr.split('-');
   if (parts.length !== 3) return dateStr;
   return `${parts[2]}.${parts[1]}.${parts[0]}`;
 }
 
 export function formatShortDate(dateStr: string): string {
-  if (!dateStr) return '—';
+  if (typeof dateStr !== 'string' || !dateStr) return '—';
   const parts = dateStr.split('-');
   if (parts.length !== 3) return dateStr;
   return `${parts[2]}.${parts[1]}`;
@@ -65,7 +69,7 @@ const MONTH_NAMES = [
 ];
 
 export function formatMonthLabel(monthStr: string): string {
-  if (!monthStr) return '—';
+  if (typeof monthStr !== 'string' || !monthStr) return '—';
   const [y, m] = monthStr.split('-');
   const idx = Number(m) - 1;
   if (idx < 0 || idx > 11) return monthStr;
@@ -83,7 +87,8 @@ export function getCurrentMonthIso(): string {
 }
 
 export function shiftMonthIso(monthIso: string, deltaMonths: number): string {
-  const [yStr, mStr] = (monthIso || getCurrentMonthIso()).split('-');
+  const base = typeof monthIso === 'string' && monthIso ? monthIso : getCurrentMonthIso();
+  const [yStr, mStr] = base.split('-');
   const y = Number(yStr) || new Date().getFullYear();
   const m = (Number(mStr) || new Date().getMonth() + 1) - 1;
   const next = new Date(y, m + deltaMonths, 1);
@@ -91,9 +96,10 @@ export function shiftMonthIso(monthIso: string, deltaMonths: number): string {
 }
 
 export function getProjectProgress(project: Project): number {
-  if (!project.workStages.length) return 0;
-  const sum = project.workStages.reduce((acc, s) => acc + (s.progress || 0), 0);
-  return Math.round(sum / project.workStages.length);
+  const stages = Array.isArray(project?.workStages) ? project.workStages : [];
+  if (!stages.length) return 0;
+  const sum = stages.reduce((acc, s) => acc + (Number(s?.progress) || 0), 0);
+  return Math.round(sum / stages.length);
 }
 
 export function mapCostRoleToGroup(role: ProjectCostRole): CostRoleGroup {
@@ -110,6 +116,8 @@ export function mapCostRoleToGroup(role: ProjectCostRole): CostRoleGroup {
       return 'Комплектатор';
     case 'Бензин и печать альбомов':
       return 'Печать и логистика';
+    default:
+      return 'Прочие роли';
   }
 }
 
@@ -150,17 +158,20 @@ export function calculateProjectSalaryAllocations(
   data: AppData,
   projectId: string
 ): SalaryAllocationDetail[] {
-  const salariedMembers = data.team.filter((m) => m.paymentType === 'salary' && m.monthlySalary > 0);
+  const team = Array.isArray(data?.team) ? data.team : [];
+  const worklogs = Array.isArray(data?.worklogs) ? data.worklogs : [];
+  const salariedMembers = team.filter((m) => m && m.paymentType === 'salary' && m.monthlySalary > 0);
   const memberMap = new Map(salariedMembers.map((m) => [m.id, m]));
 
   const totalByMonthMember = new Map<string, number>();
   const projectByMonthMember = new Map<string, number>();
 
-  for (const entry of data.worklogs) {
+  for (const entry of worklogs) {
+    if (!entry) continue;
     const member = memberMap.get(entry.memberId);
     if (!member) continue;
-    const key = `${entry.month}::${entry.memberId}`;
-    const vol = member.allocationBasis === 'area' ? entry.areaSqm : entry.hours;
+    const key = `${entry.month || ''}::${entry.memberId}`;
+    const vol = member.allocationBasis === 'area' ? Number(entry.areaSqm) || 0 : Number(entry.hours) || 0;
     if (vol <= 0) continue;
 
     totalByMonthMember.set(key, (totalByMonthMember.get(key) || 0) + vol);
@@ -201,10 +212,15 @@ export function calculateProjectSalaryAllocations(
 }
 
 export function calculateProjectFinance(data: AppData, project: Project): ProjectFinanceSummary {
-  const contractTotal = project.paymentStages.reduce((acc, s) => acc + (Number(s.amount) || 0), 0);
-  const paidTotal = project.paymentStages
-    .filter((s) => s.isPaid)
-    .reduce((acc, s) => acc + (Number(s.amount) || 0), 0);
+  const paymentStages = Array.isArray(project?.paymentStages) ? project.paymentStages : [];
+  const team = Array.isArray(data?.team) ? data.team : [];
+  const worklogs = Array.isArray(data?.worklogs) ? data.worklogs : [];
+  const expenses = Array.isArray(data?.expenses) ? data.expenses : [];
+
+  const contractTotal = paymentStages.reduce((acc, s) => acc + (Number(s?.amount) || 0), 0);
+  const paidTotal = paymentStages
+    .filter((s) => Boolean(s?.isPaid))
+    .reduce((acc, s) => acc + (Number(s?.amount) || 0), 0);
   const remainingTotal = Math.max(0, contractTotal - paidTotal);
   const paidPercent = contractTotal > 0 ? Math.round((paidTotal / contractTotal) * 100) : 0;
 
@@ -212,10 +228,10 @@ export function calculateProjectFinance(data: AppData, project: Project): Projec
   const salaryAllocations = calculateProjectSalaryAllocations(data, project.id);
   let allocatedSalaryTotal = salaryAllocations.reduce((acc, item) => acc + item.allocatedAmount, 0);
 
-  const memberMap = new Map(data.team.map((m) => [m.id, m]));
+  const memberMap = new Map(team.map((m) => [m.id, m]));
 
   // 2. Journal-based piecework costs
-  const projectWorklogs = data.worklogs.filter((w) => w.projectId === project.id);
+  const projectWorklogs = worklogs.filter((w) => w && w.projectId === project.id);
   const groupTotals = new Map<CostRoleGroup, number>();
   let pieceworkTotal = 0;
 
@@ -234,7 +250,7 @@ export function calculateProjectFinance(data: AppData, project: Project): Projec
   }
 
   // 3. Journal-based direct expenses
-  const projectExpenses = data.expenses.filter((e) => e.projectId === project.id);
+  const projectExpenses = expenses.filter((e) => e && e.projectId === project.id);
   let directExpensesTotal = projectExpenses.reduce((acc, e) => acc + (Number(e.amount) || 0), 0);
 
   if (directExpensesTotal > 0) {
@@ -288,7 +304,7 @@ export function calculateProjectFinance(data: AppData, project: Project): Projec
   const projectedMarginPercent =
     contractTotal > 0 ? (projectedMarginAmount / contractTotal) * 100 : 0;
   const fotPercentOfContract = contractTotal > 0 ? (fotTotal / contractTotal) * 100 : 0;
-  const fotLimitPercent = project.fotLimitPercent || data.settings.defaultFotLimitPercent || 45;
+  const fotLimitPercent = project.fotLimitPercent || data?.settings?.defaultFotLimitPercent || 45;
 
   const orderedGroups: CostRoleGroup[] = [
     'Дизайнер',
@@ -444,13 +460,22 @@ export function calculateStudioCashAndMonthlyLedger(
       ? data.settings.initialCashBalance
       : 0;
 
-  const projectMap = new Map(data.projects.map((p) => [p.id, p]));
-  const memberMap = new Map(data.team.map((m) => [m.id, m]));
+  const projects = Array.isArray(data?.projects) ? data.projects : [];
+  const team = Array.isArray(data?.team) ? data.team : [];
+  const expenses = Array.isArray(data?.expenses) ? data.expenses : [];
+  const worklogs = Array.isArray(data?.worklogs) ? data.worklogs : [];
+  const studioExpenses = Array.isArray(data?.studioExpenses) ? data.studioExpenses : [];
+
+  const projectMap = new Map(projects.map((p) => [p.id, p]));
+  const memberMap = new Map(team.map((m) => [m.id, m]));
   const entries: CashLedgerEntry[] = [];
 
   // 1. Incoming client payments (Дебет)
-  for (const project of data.projects) {
-    for (const ps of project.paymentStages) {
+  for (const project of projects) {
+    if (!project) continue;
+    const paymentStages = Array.isArray(project.paymentStages) ? project.paymentStages : [];
+    for (const ps of paymentStages) {
+      if (!ps) continue;
       const amount = Math.max(0, Number(ps.amount) || 0);
       if (!ps.isPaid || amount <= 0) continue;
       const explicitDate = (ps.paidDate || '').trim();
@@ -463,8 +488,8 @@ export function calculateStudioCashAndMonthlyLedger(
         direction: 'debit',
         sourceType: 'client_payment',
         category: 'Поступление по КП',
-        title: project.name,
-        subtitle: ps.title,
+        title: project.name || 'Объект',
+        subtitle: ps.title || '',
         projectId: project.id,
         amount,
       });
@@ -473,6 +498,7 @@ export function calculateStudioCashAndMonthlyLedger(
     // 2. Paid project team & overhead cost lines (Кредит — проекты)
     const costLines = Array.isArray(project.costLines) ? project.costLines : [];
     for (const line of costLines) {
+      if (!line) continue;
       const effBudget = getCostLineEffectiveBudget(line);
       const paid = Math.min(effBudget, Math.max(0, Number(line.paidAmount) || 0));
       if (paid <= 0) continue;
@@ -488,7 +514,7 @@ export function calculateStudioCashAndMonthlyLedger(
           line.payMode === 'overhead' || line.role === 'Бензин и печать альбомов'
             ? 'Накладные объекта'
             : 'Выплата команде',
-        title: `${project.name} · ${line.role}`,
+        title: `${project.name || 'Объект'} · ${line.role || 'Роль'}`,
         subtitle: [line.assigneeName, line.note].filter(Boolean).join(' — '),
         projectId: project.id,
         amount: paid,
@@ -497,7 +523,8 @@ export function calculateStudioCashAndMonthlyLedger(
   }
 
   // 3. Direct project expenses from journal (Кредит — проекты)
-  for (const exp of data.expenses) {
+  for (const exp of expenses) {
+    if (!exp) continue;
     const amount = Math.max(0, Number(exp.amount) || 0);
     if (amount <= 0) continue;
     const projectName = projectMap.get(exp.projectId)?.name || 'Объект';
@@ -506,8 +533,8 @@ export function calculateStudioCashAndMonthlyLedger(
       date: (exp.date || '').trim(),
       direction: 'credit',
       sourceType: 'direct_expense',
-      category: exp.category,
-      title: `${projectName} · ${exp.category}`,
+      category: exp.category || 'Прочие расходы',
+      title: `${projectName} · ${exp.category || 'Прочие расходы'}`,
       subtitle: exp.comment || undefined,
       projectId: exp.projectId,
       amount,
@@ -515,7 +542,8 @@ export function calculateStudioCashAndMonthlyLedger(
   }
 
   // 4. Piecework payouts logged in worklog journal (Кредит — проекты)
-  for (const wl of data.worklogs) {
+  for (const wl of worklogs) {
+    if (!wl) continue;
     const amount = Math.max(0, Number(wl.pieceworkAmount) || 0);
     if (amount <= 0) continue;
     const explicitDate = (wl.date || '').trim();
@@ -537,8 +565,8 @@ export function calculateStudioCashAndMonthlyLedger(
   }
 
   // 5. Studio-level other expenses: ЗП, налоги и пороги, аренда, сервисы и др. (Кредит — студия)
-  const studioExpenses = Array.isArray(data.studioExpenses) ? data.studioExpenses : [];
   for (const se of studioExpenses) {
+    if (!se) continue;
     const amount = Math.max(0, Number(se.amount) || 0);
     if (amount <= 0) continue;
     entries.push({
@@ -546,9 +574,9 @@ export function calculateStudioCashAndMonthlyLedger(
       date: (se.date || '').trim(),
       direction: 'credit',
       sourceType: 'studio_expense',
-      category: se.category,
-      title: se.title.trim() || se.category,
-      subtitle: se.comment?.trim() || undefined,
+      category: se.category || 'Прочие расходы студии',
+      title: (se.title || '').trim() || se.category || 'Расход студии',
+      subtitle: (se.comment || '').trim() || undefined,
       amount,
     });
   }
@@ -704,7 +732,12 @@ export function calculateStudioPulse(data: AppData): StudioPulseSummary {
     }
   };
 
-  for (const project of data.projects) {
+  const projects = Array.isArray(data?.projects) ? data.projects : [];
+  const team = Array.isArray(data?.team) ? data.team : [];
+  const worklogs = Array.isArray(data?.worklogs) ? data.worklogs : [];
+
+  for (const project of projects) {
+    if (!project) continue;
     const fin = calculateProjectFinance(data, project);
     projectFinances[project.id] = fin;
     projectRiskLevel[project.id] = 'ok';
@@ -774,8 +807,9 @@ export function calculateStudioPulse(data: AppData): StudioPulseSummary {
     }
 
     // Risk 3: Overdue unpaid payment stages
-    const overduePayments = project.paymentStages.filter(
-      (s) => !s.isPaid && s.dueDate && s.dueDate < today && project.status !== 'Заморожен'
+    const paymentStages = Array.isArray(project.paymentStages) ? project.paymentStages : [];
+    const overduePayments = paymentStages.filter(
+      (s) => s && !s.isPaid && s.dueDate && s.dueDate < today && project.status !== 'Заморожен'
     );
     if (overduePayments.length > 0) {
       flagProjectRisk(
@@ -798,9 +832,11 @@ export function calculateStudioPulse(data: AppData): StudioPulseSummary {
     }
 
     // Risk 4: Overdue or studio-delayed work stages
-    const overdueTasks = project.workStages.filter(
+    const workStages = Array.isArray(project.workStages) ? project.workStages : [];
+    const overdueTasks = workStages.filter(
       (ws) =>
-        ws.progress < 100 &&
+        ws &&
+        (Number(ws.progress) || 0) < 100 &&
         project.status === 'В работе' &&
         ((ws.planEnd && ws.planEnd < today) || ws.delayReason === 'studio' || ws.delayReason === 'client')
     );
@@ -841,21 +877,23 @@ export function calculateStudioPulse(data: AppData): StudioPulseSummary {
   }
 
   // Risk 5: Salaried staff with zero allocation in current month (only when journal worklogs are actively used)
-  const salariedMembers = data.team.filter((m) => m.paymentType === 'salary' && m.monthlySalary > 0);
-  const monthlySalaryBurn = salariedMembers.reduce((acc, m) => acc + m.monthlySalary, 0);
+  const salariedMembers = team.filter((m) => m && m.paymentType === 'salary' && m.monthlySalary > 0);
+  const monthlySalaryBurn = salariedMembers.reduce((acc, m) => acc + (Number(m.monthlySalary) || 0), 0);
   let unallocatedCurrentMonthSalary = 0;
 
-  const hasSalariedCostLines = data.projects.some((p) =>
-    (p.costLines || []).some((cl) => cl.payMode === 'salary')
+  const hasSalariedCostLines = projects.some((p) =>
+    (Array.isArray(p?.costLines) ? p.costLines : []).some((cl) => cl?.payMode === 'salary')
   );
 
-  if (data.projects.length > 0 && (data.worklogs.length > 0 || hasSalariedCostLines)) {
+  if (projects.length > 0 && (worklogs.length > 0 || hasSalariedCostLines)) {
     for (const member of salariedMembers) {
-      const loggedThisMonth = data.worklogs
-        .filter((w) => w.memberId === member.id && w.month === currMonth)
-        .reduce((acc, w) => acc + (member.allocationBasis === 'area' ? w.areaSqm : w.hours), 0);
-      const assignedInCostLines = data.projects.some((p) =>
-        (p.costLines || []).some((cl) => cl.memberId === member.id && cl.payMode === 'salary')
+      const loggedThisMonth = worklogs
+        .filter((w) => w && w.memberId === member.id && w.month === currMonth)
+        .reduce((acc, w) => acc + (member.allocationBasis === 'area' ? Number(w.areaSqm) || 0 : Number(w.hours) || 0), 0);
+      const assignedInCostLines = projects.some((p) =>
+        (Array.isArray(p?.costLines) ? p.costLines : []).some(
+          (cl) => cl?.memberId === member.id && cl?.payMode === 'salary'
+        )
       );
       if (loggedThisMonth <= 0 && !assignedInCostLines) {
         unallocatedCurrentMonthSalary += member.monthlySalary;

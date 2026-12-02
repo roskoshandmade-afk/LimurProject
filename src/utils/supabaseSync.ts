@@ -8,6 +8,7 @@ import {
   supabase,
 } from '../supabaseClient';
 import { AppData } from '../types';
+import { sanitizeAppData } from './storage';
 
 export type SyncStatus = 'connecting' | 'online' | 'syncing' | 'offline';
 export type RealtimeStatus = 'idle' | 'connecting' | 'subscribed' | 'error';
@@ -183,43 +184,7 @@ function extractRowState(row: unknown): unknown {
 }
 
 function normalizePayload(raw: unknown): AppData | null {
-  if (!raw || typeof raw !== 'object') return null;
-  const candidate = raw as Partial<AppData>;
-
-  // Treat empty object {} or missing core arrays as uninitialized payload
-  if (!Array.isArray(candidate.projects) || !Array.isArray(candidate.team)) {
-    return null;
-  }
-
-  const safeProjects = candidate.projects.map((p) => ({
-    ...p,
-    links: p?.links || { proposalUrl: '', measurementUrl: '', folderUrl: '' },
-    costLines: Array.isArray(p?.costLines) ? p.costLines : [],
-    paymentStages: Array.isArray(p?.paymentStages) ? p.paymentStages : [],
-    workStages: Array.isArray(p?.workStages) ? p.workStages : [],
-    teamIds: Array.isArray(p?.teamIds) ? p.teamIds : [],
-  }));
-
-  return {
-    version: typeof candidate.version === 'number' ? candidate.version : 1,
-    settings: {
-      defaultFotLimitPercent: candidate.settings?.defaultFotLimitPercent ?? 45,
-      studioName: candidate.settings?.studioName || 'LIMUR PROJECT',
-      initialCashBalance:
-        typeof candidate.settings?.initialCashBalance === 'number' &&
-        Number.isFinite(candidate.settings.initialCashBalance)
-          ? candidate.settings.initialCashBalance
-          : 0,
-    },
-    team: candidate.team,
-    projects: safeProjects,
-    worklogs: Array.isArray(candidate.worklogs) ? candidate.worklogs : [],
-    expenses: Array.isArray(candidate.expenses) ? candidate.expenses : [],
-    studioExpenses: Array.isArray(candidate.studioExpenses) ? candidate.studioExpenses : [],
-    commercialProposals: Array.isArray(candidate.commercialProposals)
-      ? candidate.commercialProposals
-      : [],
-  };
+  return sanitizeAppData(raw);
 }
 
 const REQUEST_TIMEOUT_MS = 12000;

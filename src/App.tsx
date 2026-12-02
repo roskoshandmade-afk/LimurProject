@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ConfirmDialog } from './components/ConfirmDialog';
 import { ClientView } from './components/ClientView';
 import { DataBackupModal } from './components/DataBackupModal';
+import { ErrorBoundary } from './components/ErrorBoundary';
 import { Header, WorkspaceTab } from './components/Header';
 import { InstallAppModal, MobileInstallBanner } from './components/InstallAppModal';
 import { ProjectDetailView } from './components/ProjectDetailView';
@@ -96,7 +97,7 @@ function isEditableElementFocused(): boolean {
   return Boolean(active.isContentEditable);
 }
 
-export default function App() {
+function AppContent() {
   const urlClientState = useMemo(() => parseClientUrlParams(), []);
 
   const [data, setData] = useState<AppData>(() => loadAppData());
@@ -1012,13 +1013,19 @@ export default function App() {
 
     const todayIso = getTodayIso();
     const mappedScheme =
-      proposal.paymentTemplate === '30_50_20' ? '3-stage-30-50-20' : '2-stage-50-50';
+      proposal.templateChoice === 'template_2_stages'
+        ? '2-stage-50-50'
+        : proposal.templateChoice === 'template_3_stages'
+        ? '3-stage-30-50-20'
+        : proposal.paymentTemplate === '30_50_20'
+        ? '3-stage-30-50-20'
+        : '2-stage-50-50';
     const safeArea = Math.max(1, Number(proposal.areaSqm) || 1);
     const contractTotal = Math.max(0, Math.round(Number(proposal.finalContractTotal) || 0));
     const hasAdvance =
-      proposal.hasMeasurementAdvance && Math.max(0, proposal.measurementAdvanceAmount) > 0;
+      proposal.hasMeasurementAdvance && Math.max(0, Number(proposal.measurementAdvanceAmount) || 0) > 0;
     const advanceAmount = hasAdvance
-      ? Math.min(contractTotal, Math.max(0, Math.round(proposal.measurementAdvanceAmount)))
+      ? Math.min(contractTotal, Math.max(0, Math.round(Number(proposal.measurementAdvanceAmount) || 0)))
       : 0;
 
     const paymentStages = buildPaymentStagesForScheme({
@@ -1033,7 +1040,7 @@ export default function App() {
     if (
       hasAdvance &&
       paymentStages.length > 0 &&
-      paymentStages[0].title.toLowerCase().includes('замер')
+      (paymentStages[0]?.title || '').toLowerCase().includes('замер')
     ) {
       paymentStages[0] = {
         ...paymentStages[0],
@@ -1046,15 +1053,15 @@ export default function App() {
       mappedScheme,
       paymentStages,
       todayIso,
-      data.team
+      data.team ?? []
     );
 
     const newProject: Project = {
       id: createId('proj'),
       isDemo: false,
-      name: proposal.objectTitle.trim() || `Объект по ${proposal.number}`,
+      name: (proposal.objectTitle || '').trim() || `Объект по ${proposal.number || 'КП'}`,
       address: [
-        proposal.city.trim(),
+        (proposal.city || '').trim(),
         proposal.objectType === 'commercial' ? 'Коммерческое помещение' : 'Жилой интерьер',
       ]
         .filter(Boolean)
@@ -1066,17 +1073,17 @@ export default function App() {
       separateMeasurementFee: hasAdvance,
       measurementFeeAmount: advanceAmount,
       status: 'В работе',
-      clientContact: [proposal.clientName.trim(), proposal.clientPhone.trim()]
+      clientContact: [(proposal.clientName || '').trim(), (proposal.clientPhone || '').trim()]
         .filter(Boolean)
         .join(' · '),
       startDate: todayIso,
-      fotLimitPercent: data.settings.defaultFotLimitPercent,
+      fotLimitPercent: data.settings?.defaultFotLimitPercent ?? 45,
       links: {
         proposalUrl: '',
-        measurementUrl: proposal.measurementPlanUrl.trim(),
+        measurementUrl: (proposal.measurementPlanUrl || '').trim(),
         folderUrl: '',
       },
-      teamIds: data.team.slice(0, 4).map((m) => m.id),
+      teamIds: (data.team ?? []).slice(0, 4).map((m) => m.id),
       costLines: [],
       paymentStages,
       workStages,
@@ -1162,8 +1169,8 @@ export default function App() {
 
   const handleDeleteAllDemo = () => {
     const demoIds = new Set(
-      data.projects
-        .filter((p) => p.isDemo || p.name.includes('[ДЕМО]'))
+      (data.projects ?? [])
+        .filter((p) => p?.isDemo || (p?.name || '').includes('[ДЕМО]'))
         .map((p) => p.id)
     );
     applyLocalChange((prev) => ({
@@ -1389,7 +1396,7 @@ export default function App() {
               </span>
             </div>
             <div className="font-mono text-[11px] font-medium tabular-nums text-[#0A0A0A]">
-              Лимит ФОТ: {data.settings.defaultFotLimitPercent}%
+              Лимит ФОТ: {data.settings?.defaultFotLimitPercent ?? 45}%
             </div>
           </div>
 
@@ -1489,8 +1496,8 @@ export default function App() {
         <ProjectModal
           open={projectModalOpen}
           editingProject={editingProject}
-          team={data.team}
-          defaultFotLimitPercent={data.settings.defaultFotLimitPercent}
+          team={data.team ?? []}
+          defaultFotLimitPercent={data.settings?.defaultFotLimitPercent ?? 45}
           onSave={handleSaveProject}
           onClose={handleCloseProjectModal}
         />
@@ -1571,5 +1578,13 @@ export default function App() {
         <Toast toast={toast} onDismiss={() => setToast(null)} />
       </div>
     </div>
+  );
+}
+
+export default function App() {
+  return (
+    <ErrorBoundary>
+      <AppContent />
+    </ErrorBoundary>
   );
 }

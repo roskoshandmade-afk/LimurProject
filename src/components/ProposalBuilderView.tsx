@@ -22,6 +22,13 @@ import {
 import { formatCurrency, formatDate } from '../utils/calculations';
 import { exportProposalPdf } from '../utils/exportProposalPdf';
 import { LimurLogo } from './LimurLogo';
+import {
+  STUDIO_KP_TEMPLATES,
+  StudioKpTemplateDefinition,
+} from '../data/proposalTemplates';
+
+export { STUDIO_KP_TEMPLATES };
+export type { StudioKpTemplateDefinition };
 
 interface ProposalBuilderViewProps {
   proposals: CommercialProposal[];
@@ -35,57 +42,6 @@ interface ProposalBuilderViewProps {
   onOpenConvertedProject: (projectId: string) => void;
   onNotify?: (msg: string, type?: 'default' | 'error') => void;
 }
-
-export interface StudioKpTemplateDefinition {
-  id: CommercialProposalTemplateChoice;
-  title: string;
-  shortTitle: string;
-  defaultRate: number;
-  durationLabel: string;
-  summary: string;
-  deliverables: string[];
-  outsideProjectNotes: string;
-  whatYouGetInHand: string;
-  bonusNotes?: string;
-}
-
-export const STUDIO_KP_TEMPLATES: Record<CommercialProposalTemplateChoice, StudioKpTemplateDefinition> = {
-  template_3_stages: {
-    id: 'template_3_stages',
-    title: 'КП на 3 этапа (средний метраж, до 100 м² · 2 500 ₽/м²)',
-    shortTitle: 'КП на 3 этапа',
-    defaultRate: 2500,
-    durationLabel: '1 месяц (полное исполнение: от 30 до 50 дней)',
-    summary: 'Классический полный дизайн-проект с разбивкой на 3 этапа (30% / 50% / 20%). Выезд для замеров 10 000 ₽.',
-    deliverables: [
-      'Концептуальное предложение на базе аналогов по каждой зоне',
-      'Комплект дизайн-проекта (план обмерный, схема планировочных решений при наличии зонирующих простенков, расстановка мебельного оборудования, привязка сантехнического оборудования)',
-      'Выезд по салонам (подбор плитки, сантехники, отделочного материала) и 3D-визуализация санузлов и зоны кухни для закупки основного материала и понимания общего стилистического вектора',
-      'Отрисовка всех помещений в 3D-формате + правки и корректировки в рамках оговоренной концепции',
-      'Комплект дизайн-проекта в полном объёме и ведомость использованного оборудования и материалов',
-    ],
-    outsideProjectNotes: 'выезд на объект для консультации и замеров; выезд по салонам и подбор позиций в процессе работы над проектом; выезд на объект после утверждения проекта (для обсуждения реализации со строительной бригадой).',
-    whatYouGetInHand: 'Печать проектного альбома в двух экземплярах. Альбом дизайн-проекта включает графические и текстовые материалы, отражающие концепцию, планировочные и стилистические решения, а также схемы размещения оборудования и элементов интерьера, ведомость использованного оборудования и материалов и 3D-визуализации всех помещений.',
-  },
-  template_2_stages: {
-    id: 'template_2_stages',
-    title: 'КП на 2 этапа (новое · 50% / 50%)',
-    shortTitle: 'КП на 2 этапа',
-    defaultRate: 2500,
-    durationLabel: '1 месяц (30 дней)',
-    summary: 'Ускоренный формат работы с оплатой 50% / 50% и полной проектной частью.',
-    deliverables: [
-      'Концептуальное предложение на базе аналогов по каждой зоне',
-      'Комплект дизайн-проекта (план обмерный, схема планировочных рекомендаций / монтаж новых простенков для зонирования, расстановка мебельного оборудования, привязка сантехнического оборудования)',
-      'Выезд по салонам для подбора отделочных материалов (удалённый формат обсуждения при необходимости)',
-      'Коллажи (mood board: стиль + реальные материалы и позиции — свет, мебель, декор) и печать черновой части',
-      'Подготовка всей рабочей документации, отрисовка всех помещений в 3D-формате и ведомость материалов',
-    ],
-    outsideProjectNotes: 'выезд на объект для консультации и замеров; выезд по салонам и подбор позиций в процессе работы над проектом; выезд на объект после утверждения проекта (для обсуждения реализации со строительной бригадой).',
-    whatYouGetInHand: 'Печать проектного альбома в двух экземплярах. Альбом дизайн-проекта включает графические и текстовые материалы, отражающие концепцию, планировочные и стилистические решения, а также схемы размещения оборудования и элементов интерьера, ведомость использованного оборудования и материалов и 3D-визуализации всех помещений.',
-    bonusNotes: 'Консультация и выезд компетентных специалистов, с которыми мы уже не раз сотрудничали (двери, современное освещение + потолки, декоративщики и т. д.).',
-  },
-};
 
 const STATUS_META: Record<
   CommercialProposalStatus,
@@ -264,14 +220,17 @@ export const ProposalBuilderView: React.FC<ProposalBuilderViewProps> = ({
   const [downloadingPdf, setDownloadingPdf] = useState(false);
   const [isBudgetSectionOpen, setIsBudgetSectionOpen] = useState(true);
 
+  const safeProposals = Array.isArray(proposals) ? proposals : [];
+  const safeProjects = Array.isArray(projects) ? projects : [];
+
   const activeProposal = useMemo(() => {
-    if (!proposals.length) return null;
+    if (!safeProposals.length) return null;
     if (activeProposalId) {
-      const found = proposals.find((p) => p.id === activeProposalId);
+      const found = safeProposals.find((p) => p?.id === activeProposalId);
       if (found) return found;
     }
-    return proposals[0];
-  }, [proposals, activeProposalId]);
+    return safeProposals[0];
+  }, [safeProposals, activeProposalId]);
 
   const calc = useMemo(() => {
     if (!activeProposal) return null;
@@ -280,8 +239,8 @@ export const ProposalBuilderView: React.FC<ProposalBuilderViewProps> = ({
 
   const linkedProject = useMemo(() => {
     if (!activeProposal?.convertedProjectId) return null;
-    return projects.find((p) => p.id === activeProposal.convertedProjectId) || null;
-  }, [activeProposal, projects]);
+    return safeProjects.find((p) => p?.id === activeProposal.convertedProjectId) || null;
+  }, [activeProposal, safeProjects]);
 
   const handlePatch = (patch: Partial<CommercialProposal>) => {
     if (!activeProposal) return;
@@ -344,25 +303,33 @@ export const ProposalBuilderView: React.FC<ProposalBuilderViewProps> = ({
     if (!activeProposal) return;
     const trimmed = newDeliverableText.trim();
     if (!trimmed) return;
+    const currentDeliverables = Array.isArray(activeProposal.customDeliverables)
+      ? activeProposal.customDeliverables
+      : [];
     onUpdateProposal({
       ...activeProposal,
-      customDeliverables: [...activeProposal.customDeliverables, trimmed],
+      customDeliverables: [...currentDeliverables, trimmed],
     });
     setNewDeliverableText('');
   };
 
   const handleUpdateDeliverable = (index: number, value: string) => {
     if (!activeProposal) return;
-    const next = [...activeProposal.customDeliverables];
+    const next = Array.isArray(activeProposal.customDeliverables)
+      ? [...activeProposal.customDeliverables]
+      : [];
     next[index] = value;
     onUpdateProposal({ ...activeProposal, customDeliverables: next });
   };
 
   const handleRemoveDeliverable = (index: number) => {
     if (!activeProposal) return;
+    const currentDeliverables = Array.isArray(activeProposal.customDeliverables)
+      ? activeProposal.customDeliverables
+      : [];
     onUpdateProposal({
       ...activeProposal,
-      customDeliverables: activeProposal.customDeliverables.filter((_, idx) => idx !== index),
+      customDeliverables: currentDeliverables.filter((_, idx) => idx !== index),
     });
   };
 
@@ -370,10 +337,12 @@ export const ProposalBuilderView: React.FC<ProposalBuilderViewProps> = ({
     if (!activeProposal || !calc || downloadingPdf) return;
     setDownloadingPdf(true);
     try {
-      const activeTemplate = STUDIO_KP_TEMPLATES[activeProposal.templateChoice || 'template_3_stages'];
+      const activeTemplate =
+        STUDIO_KP_TEMPLATES[activeProposal.templateChoice || 'template_3_stages'] ||
+        STUDIO_KP_TEMPLATES.template_3_stages;
       await exportProposalPdf({
         proposal: activeProposal,
-        packageTitle: activeTemplate?.title || 'КП студии',
+        packageTitle: activeTemplate.title,
         calc,
       });
       onNotify?.('PDF-файл КП скачан');
@@ -392,8 +361,8 @@ export const ProposalBuilderView: React.FC<ProposalBuilderViewProps> = ({
   const handlePrintPdf = () => {
     if (!activeProposal) return;
     const previousTitle = document.title;
-    const safeObj = activeProposal.objectTitle.trim() || 'Дизайн-проект';
-    document.title = `LIMUR PROJECT — ${activeProposal.number} — ${safeObj}`;
+    const safeObj = (activeProposal.objectTitle || '').trim() || 'Дизайн-проект';
+    document.title = `LIMUR PROJECT — ${activeProposal.number || 'КП'} — ${safeObj}`;
     try {
       window.print();
     } catch {
@@ -428,7 +397,13 @@ export const ProposalBuilderView: React.FC<ProposalBuilderViewProps> = ({
     );
   }
 
-  const activeTemplate = STUDIO_KP_TEMPLATES[activeProposal.templateChoice || 'template_3_stages'] || STUDIO_KP_TEMPLATES.template_3_stages;
+  const activeTemplate =
+    STUDIO_KP_TEMPLATES[activeProposal.templateChoice || 'template_3_stages'] ||
+    STUDIO_KP_TEMPLATES.template_3_stages;
+  const activeDeliverables = Array.isArray(activeProposal.customDeliverables)
+    ? activeProposal.customDeliverables
+    : activeTemplate.deliverables;
+  const activeOptions = activeProposal.options || { supervision: false, sourcing: false };
   const areaInvalid = !activeProposal.areaSqm || activeProposal.areaSqm <= 0;
 
   return (
@@ -504,9 +479,9 @@ export const ProposalBuilderView: React.FC<ProposalBuilderViewProps> = ({
         {/* Proposals Selector Strip */}
         <div className="mt-4 flex flex-col gap-3 border-t border-[#E5E7EB] pt-4 lg:flex-row lg:items-center lg:justify-between">
           <div className="flex items-center gap-2 overflow-x-auto pb-1 lg:pb-0">
-            {proposals.map((item) => {
+            {safeProposals.map((item) => {
               const isSelected = item.id === activeProposal.id;
-              const statusInfo = STATUS_META[item.status];
+              const statusInfo = STATUS_META[item.status] || STATUS_META.draft;
               return (
                 <button
                   key={item.id}
@@ -520,7 +495,7 @@ export const ProposalBuilderView: React.FC<ProposalBuilderViewProps> = ({
                 >
                   <div>
                     <div className="flex items-center gap-2 text-xs font-semibold">
-                      <span className="font-mono tabular-nums">{item.number}</span>
+                      <span className="font-mono tabular-nums">{item.number || 'КП'}</span>
                       <span
                         className={`text-[11px] font-medium ${
                           isSelected
@@ -540,7 +515,7 @@ export const ProposalBuilderView: React.FC<ProposalBuilderViewProps> = ({
                         isSelected ? 'text-[#D4D4D4]' : 'text-[#525252]'
                       }`}
                     >
-                      {item.objectTitle.trim() || 'Новый объект'} ·{' '}
+                      {(item.objectTitle || '').trim() || 'Новый объект'} ·{' '}
                       <span className="font-mono tabular-nums">
                         {formatCurrency(item.finalContractTotal)}
                       </span>
@@ -868,11 +843,11 @@ export const ProposalBuilderView: React.FC<ProposalBuilderViewProps> = ({
             <div className="mt-5 border-t border-[#E5E7EB] pt-4">
               <div className="mb-2 flex items-center justify-between">
                 <label className="text-xs font-semibold text-[#111827]">
-                  Состав работ / В проект войдёт ({activeProposal.customDeliverables.length})
+                  Состав работ / В проект войдёт ({activeDeliverables.length})
                 </label>
               </div>
               <div className="space-y-2">
-                {activeProposal.customDeliverables.map((item, idx) => (
+                {activeDeliverables.map((item, idx) => (
                   <div key={idx} className="flex items-center gap-2">
                     <span className="w-5 shrink-0 font-mono text-[11px] tabular-nums text-[#737373]">
                       {String(idx + 1).padStart(2, '0')}
@@ -963,10 +938,10 @@ export const ProposalBuilderView: React.FC<ProposalBuilderViewProps> = ({
                 <label className="flex cursor-pointer items-start gap-2.5 border border-[#E5E7EB] bg-[#F8F9FA] p-3 transition-colors hover:border-[#111827]">
                   <input
                     type="checkbox"
-                    checked={activeProposal.options.supervision}
+                    checked={Boolean(activeOptions.supervision)}
                     onChange={(e) =>
                       handlePatch({
-                        options: { ...activeProposal.options, supervision: e.target.checked },
+                        options: { ...activeOptions, supervision: e.target.checked },
                       })
                     }
                     className="mt-0.5 h-4 w-4 accent-[#0A0A0A]"
@@ -979,10 +954,10 @@ export const ProposalBuilderView: React.FC<ProposalBuilderViewProps> = ({
                 <label className="flex cursor-pointer items-start gap-2.5 border border-[#E5E7EB] bg-[#F8F9FA] p-3 transition-colors hover:border-[#111827]">
                   <input
                     type="checkbox"
-                    checked={activeProposal.options.sourcing}
+                    checked={Boolean(activeOptions.sourcing)}
                     onChange={(e) =>
                       handlePatch({
-                        options: { ...activeProposal.options, sourcing: e.target.checked },
+                        options: { ...activeOptions, sourcing: e.target.checked },
                       })
                     }
                     className="mt-0.5 h-4 w-4 accent-[#0A0A0A]"
@@ -1115,11 +1090,11 @@ export const ProposalBuilderView: React.FC<ProposalBuilderViewProps> = ({
               <div className="border-b border-[#E5E7EB] p-4 sm:border-r">
                 <div className="text-[11px] font-medium text-[#525252]">Заказчик</div>
                 <div className="mt-1 text-sm font-semibold text-[#0A0A0A]">
-                  {activeProposal.clientName.trim() || 'Не указан'}
+                  {(activeProposal.clientName || '').trim() || 'Не указан'}
                 </div>
-                {activeProposal.clientPhone.trim() && (
+                {(activeProposal.clientPhone || '').trim() && (
                   <div className="mt-0.5 font-mono text-xs tabular-nums text-[#525252]">
-                    {activeProposal.clientPhone.trim()}
+                    {(activeProposal.clientPhone || '').trim()}
                   </div>
                 )}
               </div>
@@ -1127,11 +1102,11 @@ export const ProposalBuilderView: React.FC<ProposalBuilderViewProps> = ({
               <div className="border-b border-[#E5E7EB] p-4">
                 <div className="text-[11px] font-medium text-[#525252]">Объект проектирования</div>
                 <div className="mt-1 text-sm font-semibold text-[#0A0A0A]">
-                  {activeProposal.objectTitle.trim() || 'Объект не указан'}
+                  {(activeProposal.objectTitle || '').trim() || 'Объект не указан'}
                 </div>
                 <div className="mt-0.5 text-xs text-[#525252]">
                   {[
-                    activeProposal.city.trim(),
+                    (activeProposal.city || '').trim(),
                     activeProposal.objectType === 'commercial'
                       ? 'Коммерческое помещение'
                       : 'Жилой интерьер',
@@ -1173,7 +1148,7 @@ export const ProposalBuilderView: React.FC<ProposalBuilderViewProps> = ({
 
               <table className="w-full border-collapse text-left text-xs">
                 <tbody>
-                  {activeProposal.customDeliverables.map((item, index) => (
+                  {activeDeliverables.map((item, index) => (
                     <tr key={index} className="kp-print-avoid-break border-b border-[#E5E7EB]">
                       <td className="w-10 py-2.5 pr-3 align-top font-mono text-[11px] tabular-nums text-[#525252]">
                         {String(index + 1).padStart(2, '0')}
@@ -1184,14 +1159,14 @@ export const ProposalBuilderView: React.FC<ProposalBuilderViewProps> = ({
                       </td>
                     </tr>
                   ))}
-                  {activeProposal.options.supervision && (
+                  {activeOptions.supervision && (
                     <tr className="kp-print-avoid-break border-b border-[#E5E7EB] bg-[#F8F9FA]">
                       <td className="w-10 py-2.5 pr-3 font-mono text-[11px] text-[#0A0A0A]">+</td>
                       <td className="py-2.5 font-medium text-[#0A0A0A]">Авторский надзор</td>
                       <td className="w-24 py-2.5 pl-3 text-right font-mono text-[11px]">Доп. опция</td>
                     </tr>
                   )}
-                  {activeProposal.options.sourcing && (
+                  {activeOptions.sourcing && (
                     <tr className="kp-print-avoid-break border-b border-[#E5E7EB] bg-[#F8F9FA]">
                       <td className="w-10 py-2.5 pr-3 font-mono text-[11px] text-[#0A0A0A]">+</td>
                       <td className="py-2.5 font-medium text-[#0A0A0A]">Комплектация объекта</td>
@@ -1291,7 +1266,7 @@ export const ProposalBuilderView: React.FC<ProposalBuilderViewProps> = ({
                       Согласование заказчика
                     </div>
                     <div className="mt-1 text-[11px] text-[#525252]">
-                      {activeProposal.clientName.trim() || 'Заказчик'}
+                      {(activeProposal.clientName || '').trim() || 'Заказчик'}
                       {activeProposal.status === 'approved' && (
                         <span className="ml-2 inline-flex items-center gap-1 font-semibold text-[#15803D]">
                           <Check className="h-3 w-3" />

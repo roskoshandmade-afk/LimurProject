@@ -6,7 +6,7 @@ import monoBoldUrl from '../assets/fonts/JetBrainsMono-Bold.ttf';
 import { CommercialProposal } from '../types';
 import { formatCurrency, formatDate } from './calculations';
 import { drawLimurLogoPdf } from './drawLimurLogoPdf';
-import { STUDIO_KP_TEMPLATES } from '../components/ProposalBuilderView';
+import { STUDIO_KP_TEMPLATES } from '../data/proposalTemplates';
 
 export interface ProposalPdfPaymentRow {
   key: string;
@@ -193,11 +193,11 @@ export async function exportProposalPdf({
   const halfW = contentW / 2;
   const padX = 3.5;
 
-  const clientNameText = proposal.clientName.trim() || 'Не указан';
-  const clientPhoneText = proposal.clientPhone.trim();
-  const objectTitleText = proposal.objectTitle.trim() || 'Объект не указан';
+  const clientNameText = (proposal.clientName || '').trim() || 'Не указан';
+  const clientPhoneText = (proposal.clientPhone || '').trim();
+  const objectTitleText = (proposal.objectTitle || '').trim() || 'Объект не указан';
   const objectMetaText = [
-    proposal.city.trim(),
+    (proposal.city || '').trim(),
     proposal.objectType === 'commercial' ? 'Коммерческое помещение' : 'Жилой интерьер',
   ]
     .filter(Boolean)
@@ -265,8 +265,8 @@ export async function exportProposalPdf({
   doc.setTextColor(10, 10, 10);
   doc.text(`${calc.safeArea} м²`, marginX + padX, row2Y + 11.2);
 
-  if (proposal.measurementPlanUrl.trim()) {
-    const planHref = normalizeUrl(proposal.measurementPlanUrl.trim());
+  if ((proposal.measurementPlanUrl || '').trim()) {
+    const planHref = normalizeUrl((proposal.measurementPlanUrl || '').trim());
     doc.setFont('ArchSans', 'normal');
     doc.setFontSize(7.5);
     doc.setTextColor(17, 24, 39);
@@ -306,12 +306,15 @@ export async function exportProposalPdf({
   doc.line(marginX, y, marginX + contentW, y);
   y += 1;
 
-  const deliverables = proposal.customDeliverables.length
+  const customDeliverables = Array.isArray(proposal.customDeliverables)
     ? proposal.customDeliverables
+    : [];
+  const deliverables = customDeliverables.length
+    ? customDeliverables
     : activeTemplate.deliverables;
 
   deliverables.forEach((item, idx) => {
-    const wrapped = doc.splitTextToSize(item.trim() || '—', contentW - 36) as string[];
+    const wrapped = doc.splitTextToSize((item || '').trim() || '—', contentW - 36) as string[];
     const rowH = Math.max(7.2, wrapped.length * 4 + 3.2);
     ensureSpace(rowH + 2);
 
@@ -496,7 +499,7 @@ export async function exportProposalPdf({
   doc.setFont('ArchSans', 'normal');
   doc.setFontSize(8);
   doc.setTextColor(82, 82, 82);
-  doc.text(proposal.clientName.trim() || 'Заказчик', rightColX, y + 7.8);
+  doc.text((proposal.clientName || '').trim() || 'Заказчик', rightColX, y + 7.8);
 
   if (proposal.status === 'approved') {
     doc.setFont('ArchSans', 'bold');
@@ -543,8 +546,8 @@ export async function exportProposalPdf({
     doc.text(`Стр. ${p} / ${totalPages}`, marginX + contentW, footerY, { align: 'right' });
   }
 
-  const safeNum = sanitizeFileSegment(proposal.number, 'КП');
-  const safeObj = sanitizeFileSegment(proposal.objectTitle.trim(), 'Объект');
+  const safeNum = sanitizeFileSegment(proposal.number || '', 'КП');
+  const safeObj = sanitizeFileSegment((proposal.objectTitle || '').trim(), 'Объект');
   const fileName = `${safeNum}_${safeObj}_LIMUR_PROJECT.pdf`;
 
   const pdfBlob = doc.output('blob');
