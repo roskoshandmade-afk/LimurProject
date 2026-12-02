@@ -322,3 +322,66 @@ export interface RiskItem {
   title: string;
   detail: string;
 }
+
+export type DiscountLimitingFactor =
+  | 'no_base'
+  | 'already_over_limit'
+  | 'fot_limit'
+  | 'margin_floor';
+
+export interface ProposalDiscountRecommendation {
+  baseTotal: number;
+  currentFinalTotal: number;
+  currentDiscountAmount: number;
+  forecastFot: number;
+  forecastOverhead: number;
+  forecastTotalCosts: number;
+  fotLimitPercent: number;
+  safeMarginTargetPercent: number;
+  baseFotPercent: number;
+  baseMarginPercent: number;
+  currentFotPercent: number;
+  currentMarginAmount: number;
+  currentMarginPercent: number;
+  maxDiscountByFot: number;
+  maxDiscountByMargin: number;
+  maxDiscountWithoutLoss: number;
+  recommendedDiscountAmount: number;
+  recommendedDiscountPercent: number;
+  newContractAfterRecommended: number;
+  fotPercentAfterRecommended: number;
+  marginAmountAfterRecommended: number;
+  marginPercentAfterRecommended: number;
+  limitingFactor: DiscountLimitingFactor;
+  isCurrentDiscountOverSafe: boolean;
+  isCurrentOverFotLimit: boolean;
+  isCurrentBelowMarginTarget: boolean;
+  isRisky: boolean;
+  statusMessage: string;
+}
+
+export interface TeamMemberProjectWorkload {
+  projectId: string;
+  projectName: string;
+  areaSqm: number;
+  roles: string[];
+  plannedBudget: number;
+  paidAmount: number;
+  remainingAmount: number;
+}
+
+export interface TeamMemberWorkloadSummary {
+  id: string;
+  memberId?: string;
+  code: string;
+  roleTitle: string;
+  costGroup: string;
+  paymentTypeLabel: string;
+  isDirectoryMember: boolean;
+  assignedProjects: TeamMemberProjectWorkload[];
+  totalWorkloadSqm: number;
+  totalAssignedBudget: number;
+  paidTotal: number;
+  paidForMonth: number;
+  remainingPayout: number;
+}

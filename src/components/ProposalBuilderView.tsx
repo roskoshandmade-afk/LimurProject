@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import {
+  AlertTriangle,
   ArrowRight,
   Check,
   ChevronDown,
@@ -11,6 +12,9 @@ import {
   Loader2,
   Plus,
   Printer,
+  RotateCcw,
+  ShieldCheck,
+  SlidersHorizontal,
   Trash2,
   X,
 } from 'lucide-react';
@@ -18,9 +22,16 @@ import {
   CommercialProposal,
   CommercialProposalStatus,
   CommercialProposalTemplateChoice,
+  Project,
 } from '../types';
-import { formatCurrency, formatDate } from '../utils/calculations';
+import {
+  calculateProposalDiscountRecommendation,
+  formatCurrency,
+  formatDate,
+  getCostLineEffectiveBudget,
+} from '../utils/calculations';
 import { exportProposalPdf } from '../utils/exportProposalPdf';
+import { FotThresholdExplainer } from './FotThresholdExplainer';
 import { LimurLogo } from './LimurLogo';
 import {
   STUDIO_KP_TEMPLATES,
@@ -32,8 +43,9 @@ export type { StudioKpTemplateDefinition };
 
 interface ProposalBuilderViewProps {
   proposals: CommercialProposal[];
-  projects: any[];
+  projects: Project[];
   activeProposalId: string | null;
+  defaultFotLimitPercent?: number;
   onSelectProposal: (id: string) => void;
   onCreateProposal: () => void;
   onUpdateProposal: (updated: CommercialProposal) => void;
@@ -41,6 +53,14 @@ interface ProposalBuilderViewProps {
   onConvertToProject: (proposal: CommercialProposal) => void;
   onOpenConvertedProject: (projectId: string) => void;
   onNotify?: (msg: string, type?: 'default' | 'error') => void;
+}
+
+interface KpForecastConfig {
+  fotMode: 'percent' | 'amount' | 'linked';
+  fotPercent: number;
+  customFotAmount: number;
+  overheadPercent: number;
+  safeMarginTarget: number;
 }
 
 const STATUS_META: Record<
@@ -207,6 +227,7 @@ export const ProposalBuilderView: React.FC<ProposalBuilderViewProps> = ({
   proposals,
   projects,
   activeProposalId,
+  defaultFotLimitPercent = 45,
   onSelectProposal,
   onCreateProposal,
   onUpdateProposal,
@@ -219,6 +240,10 @@ export const ProposalBuilderView: React.FC<ProposalBuilderViewProps> = ({
   const [newDeliverableText, setNewDeliverableText] = useState('');
   const [downloadingPdf, setDownloadingPdf] = useState(false);
   const [isBudgetSectionOpen, setIsBudgetSectionOpen] = useState(true);
+  const [showForecastSettings, setShowForecastSettings] = useState(false);
+  const [forecastByProposalId, setForecastByProposalId] = useState<
+    Record<string, KpForecastConfig>
+  >({});
 
   const safeProposals = Array.isArray(proposals) ? proposals : [];
   const safeProjects = Array.isArray(projects) ? projects : [];
@@ -241,6 +266,87 @@ export const ProposalBuilderView: React.FC<ProposalBuilderViewProps> = ({
     if (!activeProposal?.convertedProjectId) return null;
     return safeProjects.find((p) => p?.id === activeProposal.convertedProjectId) || null;
   }, [activeProposal, safeProjects]);
+
+  const linkedProjectCosts = useMemo(() => {
+    if (!linkedProject || !Array.isArray(linkedProject.costLines)) {
+      return { hasCosts: false, fotAmount: 0, overheadAmount: 0 };
+    }
+    let fotAmount = 0;
+    let overheadAmount = 0;
+    for (const line of linkedProject.costLines) {
+      if (!line) continue;
+      const eff = getCostLineEffectiveBudget(line);
+      if (line.payMode === 'overhead' || line.role === 'Бензин и печать альбомов') {
+        overheadAmount += eff;
+      } else {
+        fotAmount += eff;
+      }
+    }
+    return {
+      hasCosts: fotAmount > 0 || overheadAmount > 0,
+      fotAmount: Math.round(fotAmount),
+      overheadAmount: Math.round(overheadAmount),
+    };
+  }, [linkedProject]);
+
+  const effectiveFotLimit =
+    Number(linkedProject?.fotLimitPercent) || Number(defaultFotLimitPercent) || 45;
+
+  const activeForecastConfig: KpForecastConfig = useMemo(() => {
+    const id = activeProposal?.id || '';
+    const saved = id ? forecastByProposalId[id] : undefined;
+    if (saved) return saved;
+    return {
+      fotMode: linkedProjectCosts.hasCosts ? 'linked' : 'percent',
+      fotPercent: 35,
+      customFotAmount: calc ? Math.round(calc.baseTotal * 0.35) : 0,
+      overheadPercent: 5,
+      safeMarginTarget: 35,
+    };
+  }, [activeProposal?.id, forecastByProposalId, linkedProjectCosts.hasCosts, calc]);
+
+  const updateForecastConfig = (patch: Partial<KpForecastConfig>) => {
+    if (!activeProposal) return;
+    setForecastByProposalId((prev) => ({
+      ...prev,
+      [activeProposal.id]: {
+        ...activeForecastConfig,
+        ...patch,
+      },
+    }));
+  };
+
+  const discountRec = useMemo(() => {
+    if (!calc) return null;
+    let forecastFotAmount = 0;
+    let forecastOverheadAmount = 0;
+
+    if (activeForecastConfig.fotMode === 'linked' && linkedProjectCosts.hasCosts) {
+      forecastFotAmount = linkedProjectCosts.fotAmount;
+      forecastOverheadAmount = linkedProjectCosts.overheadAmount;
+    } else if (activeForecastConfig.fotMode === 'amount') {
+      forecastFotAmount = Math.max(0, Math.round(activeForecastConfig.customFotAmount || 0));
+      forecastOverheadAmount = Math.round(
+        calc.baseTotal * (Math.max(0, activeForecastConfig.overheadPercent) / 100)
+      );
+    } else {
+      forecastFotAmount = Math.round(
+        calc.baseTotal * (Math.max(0, activeForecastConfig.fotPercent) / 100)
+      );
+      forecastOverheadAmount = Math.round(
+        calc.baseTotal * (Math.max(0, activeForecastConfig.overheadPercent) / 100)
+      );
+    }
+
+    return calculateProposalDiscountRecommendation({
+      baseTotal: calc.baseTotal,
+      currentFinalTotal: calc.finalTotal,
+      forecastFotAmount,
+      forecastOverheadAmount,
+      fotLimitPercent: effectiveFotLimit,
+      safeMarginTargetPercent: activeForecastConfig.safeMarginTarget,
+    });
+  }, [calc, activeForecastConfig, linkedProjectCosts, effectiveFotLimit]);
 
   const handlePatch = (patch: Partial<CommercialProposal>) => {
     if (!activeProposal) return;
@@ -829,7 +935,13 @@ export const ProposalBuilderView: React.FC<ProposalBuilderViewProps> = ({
                 />
                 <div className="mt-1 flex items-center justify-between text-[11px]">
                   {calc.discountAmount > 0 ? (
-                    <span className="font-mono tabular-nums text-[#15803D]">
+                    <span
+                      className={`font-mono tabular-nums ${
+                        discountRec?.isCurrentDiscountOverSafe
+                          ? 'font-semibold text-[#DC2626]'
+                          : 'text-[#15803D]'
+                      }`}
+                    >
                       Скидка: −{formatCurrency(calc.discountAmount)} (−{calc.discountPercent}%)
                     </span>
                   ) : (
@@ -838,6 +950,323 @@ export const ProposalBuilderView: React.FC<ProposalBuilderViewProps> = ({
                 </div>
               </div>
             </div>
+
+            {/* Recommended Safe Discount Assistant (Strictly Inside KP Editor, Never Printed in PDF) */}
+            {discountRec && (
+              <div className="mt-4 min-w-0 border border-[#0A0A0A] bg-[#F8F9FA] p-3.5 sm:p-4">
+                <div className="flex flex-wrap items-start justify-between gap-2 border-b border-[#D4D4D4] pb-3">
+                  <div className="min-w-0">
+                    <div className="text-[11px] text-[#525252]">
+                      Защита маржи и порога ФОТ {discountRec.fotLimitPercent}% (не попадает в PDF)
+                    </div>
+                    <h4 className="mt-0.5 text-xs font-bold text-[#0A0A0A]">
+                      Рекомендуемая скидка по прогнозу
+                    </h4>
+                  </div>
+                  <span
+                    className={`inline-flex shrink-0 items-center gap-1 border px-2.5 py-0.5 text-[11px] font-bold ${
+                      discountRec.isCurrentDiscountOverSafe || discountRec.recommendedDiscountAmount <= 0
+                        ? 'border-[#DC2626] bg-[#FEF2F2] text-[#DC2626]'
+                        : 'border-[#15803D] bg-[#F0FDF4] text-[#15803D]'
+                    }`}
+                  >
+                    {discountRec.isCurrentDiscountOverSafe ? (
+                      <>
+                        <AlertTriangle className="h-3 w-3 shrink-0" />
+                        <span>Выше безопасной</span>
+                      </>
+                    ) : discountRec.recommendedDiscountAmount <= 0 ? (
+                      <>
+                        <AlertTriangle className="h-3 w-3 shrink-0" />
+                        <span>Скидка рискованна</span>
+                      </>
+                    ) : (
+                      <>
+                        <ShieldCheck className="h-3 w-3 shrink-0" />
+                        <span>Есть запас</span>
+                      </>
+                    )}
+                  </span>
+                </div>
+
+                {/* Key Recommendation Figures */}
+                <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-3">
+                  <div className="bg-[#0A0A0A] p-3 text-white">
+                    <div className="text-[10px] text-[#A3A3A3]">Безопасная скидка до</div>
+                    <div
+                      className={`mt-0.5 font-mono text-base font-bold tabular-nums ${
+                        discountRec.recommendedDiscountAmount > 0 && !discountRec.isCurrentDiscountOverSafe
+                          ? 'text-[#4ADE80]'
+                          : discountRec.recommendedDiscountAmount > 0
+                          ? 'text-[#FBBF24]'
+                          : 'text-[#F87171]'
+                      }`}
+                    >
+                      {formatCurrency(discountRec.recommendedDiscountAmount)}
+                    </div>
+                    <div className="mt-0.5 font-mono text-[10px] tabular-nums text-[#A3A3A3]">
+                      {discountRec.recommendedDiscountPercent.toFixed(1)}% · КП от{' '}
+                      {formatCurrency(discountRec.newContractAfterRecommended)}
+                    </div>
+                  </div>
+
+                  <div className="border border-[#D4D4D4] bg-white p-3">
+                    <div className="text-[10px] text-[#525252]">
+                      ФОТ при текущей сумме (≤ {discountRec.fotLimitPercent}%)
+                    </div>
+                    <div
+                      className={`mt-0.5 font-mono text-base font-bold tabular-nums ${
+                        discountRec.isCurrentOverFotLimit ? 'text-[#DC2626]' : 'text-[#0A0A0A]'
+                      }`}
+                    >
+                      {discountRec.currentFotPercent.toFixed(1)}%
+                    </div>
+                    <div className="mt-0.5 font-mono text-[10px] tabular-nums text-[#525252]">
+                      ФОТ: {formatCurrency(discountRec.forecastFot)}
+                    </div>
+                  </div>
+
+                  <div className="border border-[#D4D4D4] bg-white p-3">
+                    <div className="text-[10px] text-[#525252]">
+                      Прогноз маржи (цель ≥ {discountRec.safeMarginTargetPercent}%)
+                    </div>
+                    <div
+                      className={`mt-0.5 font-mono text-base font-bold tabular-nums ${
+                        discountRec.currentMarginAmount < 0 || discountRec.isCurrentBelowMarginTarget
+                          ? 'text-[#DC2626]'
+                          : 'text-[#15803D]'
+                      }`}
+                    >
+                      {discountRec.currentMarginPercent.toFixed(1)}%
+                    </div>
+                    <div className="mt-0.5 font-mono text-[10px] tabular-nums text-[#525252]">
+                      Прибыль: {formatCurrency(discountRec.currentMarginAmount)}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Status / Risk Explanation */}
+                <div
+                  className={`mt-3 flex items-start gap-2 border px-3 py-2 text-[11px] leading-relaxed ${
+                    discountRec.isRisky
+                      ? 'border-[#DC2626] bg-[#FEF2F2] text-[#DC2626]'
+                      : 'border-[#15803D] bg-[#F0FDF4] text-[#15803D]'
+                  }`}
+                >
+                  {discountRec.isRisky ? (
+                    <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                  ) : (
+                    <ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                  )}
+                  <span>{discountRec.statusMessage}</span>
+                </div>
+
+                {/* Quick Apply / Reset Discount Actions */}
+                <div className="mt-3 flex flex-wrap items-center gap-2">
+                  {discountRec.recommendedDiscountAmount > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        handleFinalContractChange(
+                          Math.max(0, calc.baseTotal - discountRec.recommendedDiscountAmount)
+                        );
+                        onNotify?.(
+                          `Применена рекомендуемая скидка −${formatCurrency(discountRec.recommendedDiscountAmount)}`
+                        );
+                      }}
+                      disabled={calc.discountAmount === discountRec.recommendedDiscountAmount}
+                      className={`flex min-h-[38px] flex-1 items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold transition-colors sm:flex-none ${
+                        calc.discountAmount === discountRec.recommendedDiscountAmount
+                          ? 'border border-[#15803D] bg-[#F0FDF4] text-[#15803D]'
+                          : 'bg-[#0A0A0A] text-white hover:bg-[#262626]'
+                      }`}
+                    >
+                      <Check className="h-3.5 w-3.5 shrink-0" />
+                      <span>
+                        {calc.discountAmount === discountRec.recommendedDiscountAmount
+                          ? 'Рекомендуемая скидка применена'
+                          : `Применить −${formatCurrency(discountRec.recommendedDiscountAmount)}`}
+                      </span>
+                    </button>
+                  )}
+
+                  {calc.discountAmount > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        handleFinalContractChange(calc.baseTotal);
+                        onNotify?.('Скидка сброшена до базовой стоимости КП');
+                      }}
+                      className="flex min-h-[38px] items-center justify-center gap-1.5 border border-[#0A0A0A] bg-white px-3 py-2 text-xs font-medium text-[#0A0A0A] transition-colors hover:bg-[#F4F4F4]"
+                    >
+                      <RotateCcw className="h-3.5 w-3.5 shrink-0" />
+                      <span>Без скидки</span>
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={() => setShowForecastSettings((v) => !v)}
+                    aria-expanded={showForecastSettings}
+                    className="ml-auto flex min-h-[38px] items-center gap-1.5 border border-[#D4D4D4] bg-white px-3 py-2 text-[11px] font-medium text-[#525252] transition-colors hover:border-[#0A0A0A] hover:text-[#0A0A0A]"
+                  >
+                    <SlidersHorizontal className="h-3.5 w-3.5 shrink-0" />
+                    <span>{showForecastSettings ? 'Скрыть прогноз' : 'Прогноз затрат'}</span>
+                  </button>
+                </div>
+
+                {/* Compact Collapsible Forecast Assumptions Panel */}
+                {showForecastSettings && (
+                  <div className="mt-3 space-y-3 border-t border-[#D4D4D4] pt-3 text-xs">
+                    {linkedProjectCosts.hasCosts && (
+                      <div className="flex flex-wrap items-center justify-between gap-2 border border-[#D4D4D4] bg-white px-3 py-2">
+                        <span className="text-[11px] text-[#525252]">
+                          Затраты из связанного проекта (ФОТ{' '}
+                          {formatCurrency(linkedProjectCosts.fotAmount)})
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => updateForecastConfig({ fotMode: 'linked' })}
+                          className={`px-2.5 py-1 text-[11px] font-semibold ${
+                            activeForecastConfig.fotMode === 'linked'
+                              ? 'bg-[#0A0A0A] text-white'
+                              : 'border border-[#D4D4D4] bg-[#F8F9FA] text-[#0A0A0A]'
+                          }`}
+                        >
+                          Использовать из объекта
+                        </button>
+                      </div>
+                    )}
+
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                      <div>
+                        <div className="mb-1.5 text-[11px] font-medium text-[#525252]">
+                          Прогноз ФОТ команды от базы КП
+                        </div>
+                        <div className="flex flex-wrap gap-1">
+                          {[30, 35, 40, 45].map((pct) => {
+                            const isActive =
+                              activeForecastConfig.fotMode === 'percent' &&
+                              activeForecastConfig.fotPercent === pct;
+                            return (
+                              <button
+                                key={pct}
+                                type="button"
+                                onClick={() =>
+                                  updateForecastConfig({
+                                    fotMode: 'percent',
+                                    fotPercent: pct,
+                                    customFotAmount: Math.round(calc.baseTotal * (pct / 100)),
+                                  })
+                                }
+                                className={`min-h-[32px] px-2.5 py-1 font-mono text-[11px] font-bold transition-colors ${
+                                  isActive
+                                    ? 'bg-[#0A0A0A] text-white'
+                                    : 'border border-[#D4D4D4] bg-white text-[#525252] hover:border-[#0A0A0A]'
+                                }`}
+                              >
+                                {pct}%
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+
+                      <div>
+                        <label className="mb-1.5 block text-[11px] font-medium text-[#525252]">
+                          Или свой прогноз ФОТ, ₽
+                        </label>
+                        <input
+                          type="number"
+                          min={0}
+                          step={5000}
+                          value={
+                            activeForecastConfig.fotMode === 'amount'
+                              ? activeForecastConfig.customFotAmount
+                              : discountRec.forecastFot
+                          }
+                          onChange={(e) =>
+                            updateForecastConfig({
+                              fotMode: 'amount',
+                              customFotAmount: Math.max(0, parseFloat(e.target.value) || 0),
+                            })
+                          }
+                          className="h-9 w-full border border-[#D4D4D4] bg-white px-2.5 font-mono text-xs tabular-nums text-[#0A0A0A] focus:border-[#0A0A0A] focus:outline-none"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                      <div>
+                        <div className="mb-1.5 text-[11px] font-medium text-[#525252]">
+                          Целевая минимальная маржа
+                        </div>
+                        <div className="flex flex-wrap gap-1">
+                          {[25, 30, 35, 40].map((target) => (
+                            <button
+                              key={target}
+                              type="button"
+                              onClick={() => updateForecastConfig({ safeMarginTarget: target })}
+                              className={`min-h-[32px] px-2.5 py-1 font-mono text-[11px] font-bold transition-colors ${
+                                activeForecastConfig.safeMarginTarget === target
+                                  ? 'bg-[#0A0A0A] text-white'
+                                  : 'border border-[#D4D4D4] bg-white text-[#525252] hover:border-[#0A0A0A]'
+                              }`}
+                            >
+                              {target}%
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
+                      <div>
+                        <div className="mb-1.5 text-[11px] font-medium text-[#525252]">
+                          Прямые расходы (печать/логистика)
+                        </div>
+                        <div className="flex flex-wrap gap-1">
+                          {[0, 5, 10].map((ov) => (
+                            <button
+                              key={ov}
+                              type="button"
+                              onClick={() => updateForecastConfig({ overheadPercent: ov })}
+                              className={`min-h-[32px] px-2.5 py-1 font-mono text-[11px] font-bold transition-colors ${
+                                activeForecastConfig.overheadPercent === ov
+                                  ? 'bg-[#0A0A0A] text-white'
+                                  : 'border border-[#D4D4D4] bg-white text-[#525252] hover:border-[#0A0A0A]'
+                              }`}
+                            >
+                              {ov}%
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 gap-1.5 border-t border-[#E5E7EB] pt-2.5 text-[11px] text-[#525252] sm:grid-cols-2">
+                      <div className="flex items-center justify-between bg-white px-2.5 py-1.5 border border-[#E5E7EB]">
+                        <span>Потолок по ФОТ ≤ {discountRec.fotLimitPercent}%:</span>
+                        <span className="font-mono font-bold text-[#0A0A0A]">
+                          {formatCurrency(discountRec.maxDiscountByFot)}
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between bg-white px-2.5 py-1.5 border border-[#E5E7EB]">
+                        <span>Потолок по марже ≥ {discountRec.safeMarginTargetPercent}%:</span>
+                        <span className="font-mono font-bold text-[#15803D]">
+                          {formatCurrency(discountRec.maxDiscountByMargin)}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {/* Collapsible 45% FOT Threshold Explainer */}
+                <FotThresholdExplainer
+                  fotLimitPercent={discountRec.fotLimitPercent}
+                  compact={true}
+                  className="mt-3"
+                />
+              </div>
+            )}
 
             {/* Deliverables items */}
             <div className="mt-5 border-t border-[#E5E7EB] pt-4">

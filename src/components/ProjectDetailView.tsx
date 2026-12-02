@@ -628,8 +628,10 @@ export const ProjectDetailView: React.FC<ProjectDetailViewProps> = ({
       {/* Block 3: Team, Multi-Role Cost Lines, Salaried Allocation & Margin Traffic Light */}
       <ProjectCostLinesSection
         project={project}
+        allProjects={data.projects}
         team={data.team}
         finance={finance}
+        defaultFotLimitPercent={data.settings?.defaultFotLimitPercent ?? 45}
         onUpdateProject={onUpdateProject}
       />
 

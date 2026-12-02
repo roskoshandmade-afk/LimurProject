@@ -12,12 +12,14 @@ import { AppData, Project, ProjectStatus, StudioExpense } from '../types';
 import {
   calculateStudioCashAndMonthlyLedger,
   calculateStudioPulse,
+  calculateTeamWorkloadSummary,
   formatCurrency,
   formatMonthLabel,
   getCurrentMonthIso,
   shiftMonthIso,
 } from '../utils/calculations';
 import { ArchitecturalDonutChart, DonutSlice } from './ArchitecturalDonutChart';
+import { FotThresholdExplainer } from './FotThresholdExplainer';
 import { StudioCashLedgerSection } from './StudioCashLedgerSection';
 
 interface StudioPulseViewProps {
@@ -106,10 +108,9 @@ export const StudioPulseView: React.FC<StudioPulseViewProps> = ({
   const [risksSectionOpen, setRisksSectionOpen] = useState(true);
   const [allProjectsBudgetCostOpen, setAllProjectsBudgetCostOpen] = useState(true);
   const [teamSectionOpen, setTeamSectionOpen] = useState(true);
+  const [expandedMemberIds, setExpandedMemberIds] = useState<Record<string, boolean>>({});
 
   const projects = Array.isArray(data?.projects) ? data.projects : [];
-  const team = Array.isArray(data?.team) ? data.team : [];
-  const worklogs = Array.isArray(data?.worklogs) ? data.worklogs : [];
 
   const pulse = useMemo(() => calculateStudioPulse(data), [data]);
   const monthlyLedger = useMemo(
@@ -165,71 +166,15 @@ export const StudioPulseView: React.FC<StudioPulseViewProps> = ({
       : 0;
 
   // Team Member Summary calculations («Сотрудники и объёмы»)
-  const teamMemberSummaries = useMemo(() => {
-    return team.map((member) => {
-      const roleLower = (member?.roleTitle || '').trim().toLowerCase();
-      const matchesCostLine = (cl: { memberId?: string; assigneeName?: string } | null | undefined) => {
-        if (!cl) return false;
-        if (cl.memberId && cl.memberId === member.id) return true;
-        if (roleLower.length > 0) {
-          return (cl.assigneeName || '').toLowerCase().includes(roleLower);
-        }
-        return false;
-      };
+  // Strictly isolates each project's budget while summing specialists across 2+ objects
+  const teamMemberSummaries = useMemo(
+    () => calculateTeamWorkloadSummary(data, forecastMonth),
+    [data, forecastMonth]
+  );
 
-      const assignedProjects = projects.filter((p) => {
-        if (!p) return false;
-        const costLines = Array.isArray(p.costLines) ? p.costLines : [];
-        const inCostLines = costLines.some(matchesCostLine);
-        const inTeamIds = Array.isArray(p.teamIds) && p.teamIds.includes(member.id);
-        return inCostLines || inTeamIds;
-      });
-
-      let totalWorkloadSqm = 0;
-      let totalAssignedBudget = 0;
-      let paidForMonth = 0;
-
-      for (const p of assignedProjects) {
-        totalWorkloadSqm += Number(p.areaSqm) || 0;
-        const costLines = Array.isArray(p.costLines) ? p.costLines : [];
-        const lines = costLines.filter(matchesCostLine);
-        for (const l of lines) {
-          const budget = Number(l.budgetAmount) || 0;
-          totalAssignedBudget += budget;
-          if ((l.paidDate || '').startsWith(forecastMonth) || (Number(l.paidAmount) || 0) > 0) {
-            paidForMonth += Number(l.paidAmount) || 0;
-          }
-        }
-      }
-
-      // Also check worklogs for this member in forecastMonth
-      const memberLogs = worklogs.filter(
-        (w) => w && w.memberId === member.id && w.month === forecastMonth
-      );
-      const logPiecework = memberLogs.reduce((acc, w) => acc + (Number(w.pieceworkAmount) || 0), 0);
-      totalAssignedBudget += logPiecework;
-      paidForMonth += logPiecework;
-
-      if (
-        assignedProjects.length === 0 &&
-        member.paymentType === 'salary' &&
-        (Number(member.monthlySalary) || 0) > 0
-      ) {
-        totalAssignedBudget += Number(member.monthlySalary) || 0;
-      }
-
-      const remainingPayout = Math.max(0, totalAssignedBudget - paidForMonth);
-
-      return {
-        member,
-        assignedProjects,
-        totalWorkloadSqm,
-        totalAssignedBudget,
-        paidForMonth,
-        remainingPayout,
-      };
-    });
-  }, [projects, team, worklogs, forecastMonth]);
+  const toggleMemberProjects = (id: string) => {
+    setExpandedMemberIds((prev) => ({ ...prev, [id]: !prev[id] }));
+  };
 
   const teamTotals = useMemo(() => {
     return teamMemberSummaries.reduce(
@@ -857,43 +802,55 @@ export const StudioPulseView: React.FC<StudioPulseViewProps> = ({
 
           {teamSectionOpen && (
             <>
+              <FotThresholdExplainer
+                fotLimitPercent={data.settings?.defaultFotLimitPercent ?? 45}
+                compact={true}
+              />
+
               {teamMemberSummaries.length === 0 ? (
                 <div className="py-6 text-center text-xs text-[#525252]">
                   Сотрудники ещё не добавлены в раздел «Команда».
                 </div>
               ) : (
                 <div className="divide-y divide-[#D4D4D4]">
-                  {teamMemberSummaries.map(
-                    ({
-                      member,
-                      assignedProjects,
-                      totalWorkloadSqm,
-                      totalAssignedBudget,
-                      remainingPayout,
-                    }) => (
-                      <div key={member.id} className="py-3 first:pt-0 last:pb-0">
+                  {teamMemberSummaries.map((item) => {
+                    const isMultiProject = item.assignedProjects.length >= 2;
+                    const isProjectsExpanded = Boolean(expandedMemberIds[item.id]);
+
+                    return (
+                      <div key={item.id} className="py-3 first:pt-0 last:pb-0">
                         {/* Top Line: Name/Role + Separate Go-To Button */}
                         <div className="flex items-center justify-between gap-2.5">
                           <div className="min-w-0 flex-1">
                             <div className="flex items-center gap-1.5 min-w-0">
                               <span className="shrink-0 border border-[#0A0A0A] bg-[#F4F4F4] px-1.5 py-0.5 font-mono text-[10px] font-bold text-[#0A0A0A]">
-                                {member.code}
+                                {item.code}
                               </span>
                               <span className="truncate text-sm font-bold text-[#0A0A0A]">
-                                {member.roleTitle}
+                                {item.roleTitle}
                               </span>
+                              {isMultiProject && (
+                                <span className="shrink-0 border border-[#2563EB] bg-[#EFF6FF] px-1.5 py-0.5 font-mono text-[10px] font-bold text-[#1D4ED8]">
+                                  {item.assignedProjects.length} об.
+                                </span>
+                              )}
                             </div>
                             <div className="mt-0.5 truncate text-[11px] text-[#525252]">
-                              {member.costGroup} ·{' '}
-                              {member.paymentType === 'salary' ? 'Оклад' : 'Сдельная'}
+                              {item.costGroup} · {item.paymentTypeLabel}
                             </div>
                           </div>
 
                           <button
                             type="button"
-                            onClick={() => onSelectTeamMember?.(member.id)}
+                            onClick={() => {
+                              if (item.isDirectoryMember && item.memberId) {
+                                onSelectTeamMember?.(item.memberId);
+                              } else if (item.assignedProjects[0]) {
+                                onSelectProject(item.assignedProjects[0].projectId);
+                              }
+                            }}
                             className="inline-flex min-h-[38px] shrink-0 items-center gap-1 bg-[#0A0A0A] px-3 py-1.5 text-[11px] font-semibold text-white transition-colors hover:bg-[#262626] whitespace-nowrap"
-                            aria-label={`Перейти к сотруднику ${member.roleTitle}`}
+                            aria-label={`Перейти к сотруднику ${item.roleTitle}`}
                           >
                             <span>Перейти</span>
                             <ArrowUpRight className="h-3.5 w-3.5" />
@@ -905,27 +862,82 @@ export const StudioPulseView: React.FC<StudioPulseViewProps> = ({
                           <div className="min-w-0">
                             <div className="text-[10px] text-[#525252]">Нагрузка</div>
                             <div className="mt-0.5 truncate font-mono text-[11px] font-semibold tabular-nums text-[#0A0A0A] sm:text-xs">
-                              {assignedProjects.length} об. · {totalWorkloadSqm} м²
+                              {item.assignedProjects.length} об. · {item.totalWorkloadSqm} м²
                             </div>
                           </div>
 
                           <div className="min-w-0">
                             <div className="text-[10px] text-[#525252]">Начислено</div>
                             <div className="mt-0.5 truncate font-mono text-[11px] font-semibold tabular-nums text-[#0A0A0A] sm:text-xs">
-                              {formatCurrency(totalAssignedBudget)}
+                              {formatCurrency(item.totalAssignedBudget)}
                             </div>
                           </div>
 
                           <div className="min-w-0 text-right">
                             <div className="text-[10px] text-[#525252]">К выплате</div>
                             <div className="mt-0.5 truncate font-mono text-[11px] font-bold tabular-nums text-[#15803D] sm:text-xs">
-                              {formatCurrency(remainingPayout)}
+                              {formatCurrency(item.remainingPayout)}
                             </div>
                           </div>
                         </div>
+
+                        {/* Optional Compact Per-Project Breakdown (Collapsed by default on mobile) */}
+                        {item.assignedProjects.length > 0 && (
+                          <div className="mt-1.5">
+                            <button
+                              type="button"
+                              onClick={() => toggleMemberProjects(item.id)}
+                              aria-expanded={isProjectsExpanded}
+                              className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#525252] transition-colors hover:text-[#0A0A0A]"
+                            >
+                              <span>
+                                {isProjectsExpanded
+                                  ? 'Скрыть разбивку по объектам'
+                                  : `Разбивка по объектам (${item.assignedProjects.length})`}
+                              </span>
+                              {isProjectsExpanded ? (
+                                <ChevronUp className="h-3 w-3" />
+                              ) : (
+                                <ChevronDown className="h-3 w-3" />
+                              )}
+                            </button>
+
+                            {isProjectsExpanded && (
+                              <div className="mt-1.5 divide-y divide-[#E5E5E5] border border-[#D4D4D4] bg-white px-2.5 py-1">
+                                {item.assignedProjects.map((pw) => (
+                                  <div
+                                    key={pw.projectId}
+                                    className="flex items-center justify-between gap-2 py-1.5 text-[11px]"
+                                  >
+                                    <button
+                                      type="button"
+                                      onClick={() => onSelectProject(pw.projectId)}
+                                      className="min-w-0 flex-1 truncate text-left font-medium text-[#0A0A0A] underline-offset-2 hover:underline"
+                                    >
+                                      {pw.projectName}{' '}
+                                      <span className="font-mono text-[10px] text-[#737373]">
+                                        ({pw.areaSqm} м²)
+                                      </span>
+                                    </button>
+                                    <div className="shrink-0 text-right font-mono tabular-nums">
+                                      <span className="font-semibold text-[#0A0A0A]">
+                                        {formatCurrency(pw.plannedBudget)}
+                                      </span>
+                                      {pw.remainingAmount > 0 && (
+                                        <span className="ml-1.5 text-[10px] text-[#15803D]">
+                                          ост. {formatCurrency(pw.remainingAmount)}
+                                        </span>
+                                      )}
+                                    </div>
+                                  </div>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                        )}
                       </div>
-                    )
-                  )}
+                    );
+                  })}
                 </div>
               )}
             </>

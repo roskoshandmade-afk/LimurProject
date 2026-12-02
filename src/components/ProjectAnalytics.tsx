@@ -1,5 +1,14 @@
 import React, { useMemo, useState } from 'react';
-import { Check, ChevronDown, ChevronUp, RotateCcw, SlidersHorizontal, X } from 'lucide-react';
+import {
+  AlertTriangle,
+  Check,
+  ChevronDown,
+  ChevronUp,
+  RotateCcw,
+  ShieldCheck,
+  SlidersHorizontal,
+  X,
+} from 'lucide-react';
 import { CostRoleGroup, Project, ProjectFinanceSummary } from '../types';
 import {
   CORE_COST_CATEGORIES,
@@ -9,6 +18,7 @@ import {
   getPlannedCategoryBudgets,
 } from '../utils/calculations';
 import { ArchitecturalDonutChart, DonutSlice } from './ArchitecturalDonutChart';
+import { FotThresholdExplainer } from './FotThresholdExplainer';
 
 interface ProjectAnalyticsProps {
   project: Project;
@@ -130,84 +140,111 @@ export const ProjectAnalytics: React.FC<ProjectAnalyticsProps> = ({
     setEditingPlans(false);
   };
 
-  const maxDiscountWithoutLoss = Math.max(0, finance.contractTotal - finance.totalCosts);
-  const maxDiscountSafeMargin = Math.max(0, finance.contractTotal - finance.totalCosts - (finance.contractTotal * 0.20));
-  const isDrawdownRisk = finance.projectedMarginPercent < 20 || finance.isNegativeMargin || finance.isOverFotLimit;
+  const effectiveFotLimit = finance.fotLimitPercent || defaultFotLimitPercent || 45;
+  const hasFinanceRisk =
+    finance.isOverFotLimit || finance.isNegativeMargin || finance.isCashNegative;
 
   return (
-    <section aria-label="Экономика объекта и диаграммы" className="space-y-6">
-      {/* Plan vs Fact & Discount Limit Without Losing Profit Block */}
-      <div className="border-2 border-[#0A0A0A] bg-white p-6">
-        <div className="flex flex-col justify-between gap-4 border-b border-[#0A0A0A] pb-4 sm:flex-row sm:items-center">
-          <div>
-            <div className="text-[11px] text-[#525252]">Финансовый контроль и ценообразование</div>
-            <h2 className="text-base font-bold tracking-tight text-[#0A0A0A]">
-              План-факт проекта и лимит скидки без потери выгоды
+    <section aria-label="Экономика объекта и диаграммы" className="min-w-0 space-y-6">
+      {/* Plan vs Fact Project Financial Control Block */}
+      <div className="min-w-0 border-2 border-[#0A0A0A] bg-white p-4 sm:p-6">
+        <div className="flex flex-col justify-between gap-3 border-b border-[#0A0A0A] pb-4 sm:flex-row sm:items-center">
+          <div className="min-w-0">
+            <div className="text-[11px] text-[#525252]">
+              Финансовый контроль объекта
+            </div>
+            <h2 className="mt-0.5 text-base font-bold tracking-tight text-[#0A0A0A]">
+              План-факт по объекту
             </h2>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex shrink-0 items-center gap-2">
             <span
               className={`inline-flex items-center gap-1.5 border px-3 py-1 text-xs font-bold ${
-                isDrawdownRisk
+                hasFinanceRisk
                   ? 'border-[#DC2626] bg-[#FEF2F2] text-[#DC2626]'
                   : 'border-[#15803D] bg-[#F0FDF4] text-[#15803D]'
               }`}
             >
-              {isDrawdownRisk ? '⚠️ Риск просадки маржи' : '✅ Рентабельность в норме'}
+              {hasFinanceRisk ? (
+                <>
+                  <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+                  <span>
+                    {finance.isNegativeMargin
+                      ? 'Убыточность'
+                      : finance.isOverFotLimit
+                      ? `ФОТ > ${effectiveFotLimit}%`
+                      : 'Кассовый разрыв'}
+                  </span>
+                </>
+              ) : (
+                <>
+                  <ShieldCheck className="h-3.5 w-3.5 shrink-0" />
+                  <span>Экономика в норме</span>
+                </>
+              )}
             </span>
           </div>
         </div>
 
-        <div className="mt-5 grid grid-cols-1 gap-6 lg:grid-cols-2">
-          {/* Plan vs Fact Comparison */}
-          <div className="border border-[#D4D4D4] bg-[#F8F9FA] p-4 space-y-3">
-            <div className="text-xs font-bold text-[#0A0A0A]">План vs Факт по объекту</div>
-            <div className="space-y-2 text-xs font-mono tabular-nums">
-              <div className="flex items-center justify-between bg-white px-3 py-2 border border-[#E5E7EB]">
-                <span className="text-[#525252]">Доход (Договор КП / Оплачено)</span>
-                <span className="font-semibold text-[#0A0A0A]">
-                  План: {formatCurrency(finance.contractTotal)} / Факт: {formatCurrency(finance.paidTotal)}
-                </span>
-              </div>
-              <div className="flex items-center justify-between bg-white px-3 py-2 border border-[#E5E7EB]">
-                <span className="text-[#525252]">Затраты (Бюджет / Факт затрат)</span>
-                <span className={`font-semibold ${finance.isOverFotLimit ? 'text-[#DC2626]' : 'text-[#0A0A0A]'}`}>
-                  Факт затрат: {formatCurrency(finance.totalCosts)} (ФОТ {finance.fotPercentOfContract.toFixed(0)}%)
-                </span>
-              </div>
-              <div className="flex items-center justify-between bg-white px-3 py-2 border border-[#E5E7EB]">
-                <span className="text-[#525252]">Маржа проекта (Прогноз)</span>
-                <span className={`font-semibold ${finance.isNegativeMargin ? 'text-[#DC2626]' : 'text-[#15803D]'}`}>
-                  {formatCurrency(finance.projectedMarginAmount)} ({finance.projectedMarginPercent.toFixed(1)}%)
-                </span>
-              </div>
+        {/* Key Plan vs Fact Metrics Strip */}
+        <div className="mt-4 grid grid-cols-1 gap-px border border-[#0A0A0A] bg-[#D4D4D4] sm:grid-cols-3">
+          <div className="bg-[#F8F9FA] p-4">
+            <div className="text-[11px] text-[#525252]">Доход (КП / Оплачено)</div>
+            <div className="mt-1 font-mono text-base font-bold tabular-nums text-[#0A0A0A] sm:text-lg">
+              {formatCurrency(finance.contractTotal)}
+            </div>
+            <div className="mt-1 font-mono text-[11px] tabular-nums text-[#15803D]">
+              Оплачено: {formatCurrency(finance.paidTotal)} ({finance.paidPercent}%)
             </div>
           </div>
 
-          {/* Discount Limit Calculation */}
-          <div className="border border-[#D4D4D4] bg-white p-4 space-y-3">
-            <div className="text-xs font-bold text-[#0A0A0A]">Расчёт лимита скидки (Защита от убытка)</div>
-            <div className="space-y-2 text-xs">
-              <div className="flex items-center justify-between bg-[#F8F9FA] px-3 py-2 border border-[#E5E7EB]">
-                <span className="text-[#525252]">Макс. скидка до безубыточности (маржа 0%):</span>
-                <span className="font-mono font-bold tabular-nums text-[#0A0A0A]">
-                  {formatCurrency(maxDiscountWithoutLoss)}
-                </span>
-              </div>
-              <div className="flex items-center justify-between bg-[#F8F9FA] px-3 py-2 border border-[#E5E7EB]">
-                <span className="text-[#525252]">Скидка при сохранении цели 20% маржи:</span>
-                <span className="font-mono font-bold tabular-nums text-[#15803D]">
-                  {formatCurrency(maxDiscountSafeMargin)}
-                </span>
-              </div>
-              <p className={`text-[11px] leading-relaxed ${isDrawdownRisk ? 'text-[#DC2626] font-semibold' : 'text-[#525252]'}`}>
-                {isDrawdownRisk
-                  ? '⚠️ Внимание: высокий риск просадки! Фактические затраты или текущий ФОТ оставляют минимальный запас. Любая дополнительная скидка приведёт к кассовому разрыву или нарушению рентабельности.'
-                  : '💡 Подсказка: текущие затраты покрыты с запасом. Скидка в пределах рассчитанного лимита безопасна для маржинальности студии.'}
-              </p>
+          <div className="bg-[#F8F9FA] p-4">
+            <div className="text-[11px] text-[#525252]">
+              Затраты (ФОТ + накладные · порог {effectiveFotLimit}%)
+            </div>
+            <div
+              className={`mt-1 font-mono text-base font-bold tabular-nums sm:text-lg ${
+                finance.isOverFotLimit ? 'text-[#DC2626]' : 'text-[#0A0A0A]'
+              }`}
+            >
+              {formatCurrency(finance.totalCosts)}
+            </div>
+            <div className="mt-1 font-mono text-[11px] tabular-nums text-[#525252]">
+              ФОТ: {finance.fotPercentOfContract.toFixed(1)}% · Выплачено:{' '}
+              {formatCurrency(finance.totalCostsPaid)}
+            </div>
+          </div>
+
+          <div className="bg-[#0A0A0A] p-4 text-white">
+            <div className="text-[11px] text-[#A3A3A3]">Прогноз маржи и сальдо</div>
+            <div
+              className={`mt-1 font-mono text-base font-bold tabular-nums sm:text-lg ${
+                finance.isNegativeMargin
+                  ? 'text-[#F87171]'
+                  : finance.projectedMarginPercent < 30
+                  ? 'text-[#FBBF24]'
+                  : 'text-[#4ADE80]'
+              }`}
+            >
+              {finance.projectedMarginPercent.toFixed(1)}% ·{' '}
+              {formatCurrency(finance.projectedMarginAmount)}
+            </div>
+            <div
+              className={`mt-1 font-mono text-[11px] tabular-nums ${
+                finance.isCashNegative ? 'text-[#F87171]' : 'text-[#A3A3A3]'
+              }`}
+            >
+              Сальдо кассы: {finance.netBalanceFromPaid >= 0 ? '+' : '−'}
+              {formatCurrency(Math.abs(finance.netBalanceFromPaid))}
             </div>
           </div>
         </div>
+
+        {/* Collapsible Explanation of 45% FOT Threshold & Multi-Project Specialists */}
+        <FotThresholdExplainer
+          fotLimitPercent={effectiveFotLimit}
+          className="mt-4"
+        />
       </div>
 
       {/* Two Premium Architectural Charts */}

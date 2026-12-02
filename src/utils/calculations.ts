@@ -8,9 +8,13 @@ import {
   ProjectCostLine,
   ProjectCostRole,
   ProjectFinanceSummary,
+  ProposalDiscountRecommendation,
   RiskItem,
   SalaryAllocationDetail,
   StudioExpenseCategory,
+  TeamMember,
+  TeamMemberProjectWorkload,
+  TeamMemberWorkloadSummary,
 } from '../types';
 
 export const STUDIO_EXPENSE_CATEGORIES: StudioExpenseCategory[] = [
@@ -970,4 +974,481 @@ export function calculateStudioPulse(data: AppData): StudioPulseSummary {
     projectAtRisk,
     projectRiskReasons,
   };
+}
+
+/**
+ * Calculates a safe, recommended discount inside «Конструктор КП» taking into account:
+ * 1) Target FOT threshold (default 45%): reducing contract B to (B - D) raises FOT / (B - D),
+ *    so D <= B - forecastFot / (fotLimitPercent / 100).
+ * 2) Safe target margin floor (default 35%): after discount, (B - D - totalCosts) / (B - D) >= safeMarginTarget,
+ *    so D <= B - forecastTotalCosts / (1 - safeMarginTarget / 100).
+ * 3) Strict non-negative protection Math.max(0, ...).
+ */
+export function calculateProposalDiscountRecommendation(params: {
+  baseTotal: number;
+  currentFinalTotal: number;
+  forecastFotAmount: number;
+  forecastOverheadAmount: number;
+  fotLimitPercent?: number;
+  safeMarginTargetPercent?: number;
+}): ProposalDiscountRecommendation {
+  const baseTotal = Math.max(0, Math.round(Number(params.baseTotal) || 0));
+  const currentFinalTotal = Math.max(0, Math.round(Number(params.currentFinalTotal) || 0));
+  const currentDiscountAmount = Math.max(0, baseTotal - currentFinalTotal);
+  const forecastFot = Math.max(0, Math.round(Number(params.forecastFotAmount) || 0));
+  const forecastOverhead = Math.max(0, Math.round(Number(params.forecastOverheadAmount) || 0));
+  const forecastTotalCosts = forecastFot + forecastOverhead;
+  const fotLimitPercent = Math.max(5, Math.min(95, Number(params.fotLimitPercent) || 45));
+  const safeMarginTargetPercent = Math.max(
+    5,
+    Math.min(80, Number(params.safeMarginTargetPercent) || 35)
+  );
+
+  if (baseTotal <= 0) {
+    return {
+      baseTotal: 0,
+      currentFinalTotal,
+      currentDiscountAmount: 0,
+      forecastFot,
+      forecastOverhead,
+      forecastTotalCosts,
+      fotLimitPercent,
+      safeMarginTargetPercent,
+      baseFotPercent: 0,
+      baseMarginPercent: 0,
+      currentFotPercent: 0,
+      currentMarginAmount: currentFinalTotal - forecastTotalCosts,
+      currentMarginPercent: 0,
+      maxDiscountByFot: 0,
+      maxDiscountByMargin: 0,
+      maxDiscountWithoutLoss: 0,
+      recommendedDiscountAmount: 0,
+      recommendedDiscountPercent: 0,
+      newContractAfterRecommended: 0,
+      fotPercentAfterRecommended: 0,
+      marginAmountAfterRecommended: 0,
+      marginPercentAfterRecommended: 0,
+      limitingFactor: 'no_base',
+      isCurrentDiscountOverSafe: false,
+      isCurrentOverFotLimit: false,
+      isCurrentBelowMarginTarget: false,
+      isRisky: true,
+      statusMessage: 'Укажите площадь и ставку ₽/м², чтобы рассчитать рекомендуемую скидку.',
+    };
+  }
+
+  const baseFotPercent = (forecastFot / baseTotal) * 100;
+  const baseMarginPercent = ((baseTotal - forecastTotalCosts) / baseTotal) * 100;
+
+  const currentFotPercent = currentFinalTotal > 0 ? (forecastFot / currentFinalTotal) * 100 : 0;
+  const currentMarginAmount = currentFinalTotal - forecastTotalCosts;
+  const currentMarginPercent =
+    currentFinalTotal > 0 ? (currentMarginAmount / currentFinalTotal) * 100 : 0;
+
+  const fotLimitRatio = fotLimitPercent / 100;
+  const marginRatio = safeMarginTargetPercent / 100;
+
+  const minContractByFot = forecastFot > 0 ? forecastFot / fotLimitRatio : 0;
+  const minContractByMargin =
+    forecastTotalCosts > 0 ? forecastTotalCosts / (1 - marginRatio) : 0;
+
+  const maxDiscountByFot = Math.max(0, Math.floor(baseTotal - minContractByFot));
+  const maxDiscountByMargin = Math.max(0, Math.floor(baseTotal - minContractByMargin));
+  const maxDiscountWithoutLoss = Math.max(0, Math.floor(baseTotal - forecastTotalCosts));
+
+  const recommendedDiscountAmount = Math.max(
+    0,
+    Math.min(maxDiscountByFot, maxDiscountByMargin, maxDiscountWithoutLoss)
+  );
+  const recommendedDiscountPercent = (recommendedDiscountAmount / baseTotal) * 100;
+
+  const newContractAfterRecommended = Math.max(0, baseTotal - recommendedDiscountAmount);
+  const fotPercentAfterRecommended =
+    newContractAfterRecommended > 0 ? (forecastFot / newContractAfterRecommended) * 100 : 0;
+  const marginAmountAfterRecommended = newContractAfterRecommended - forecastTotalCosts;
+  const marginPercentAfterRecommended =
+    newContractAfterRecommended > 0
+      ? (marginAmountAfterRecommended / newContractAfterRecommended) * 100
+      : 0;
+
+  let limitingFactor: ProposalDiscountRecommendation['limitingFactor'];
+  if (recommendedDiscountAmount <= 0) {
+    limitingFactor = 'already_over_limit';
+  } else if (maxDiscountByFot <= maxDiscountByMargin) {
+    limitingFactor = 'fot_limit';
+  } else {
+    limitingFactor = 'margin_floor';
+  }
+
+  const isCurrentDiscountOverSafe = currentDiscountAmount > recommendedDiscountAmount;
+  const isCurrentOverFotLimit =
+    currentFinalTotal > 0 && currentFotPercent > fotLimitPercent + 0.05;
+  const isCurrentBelowMarginTarget =
+    currentFinalTotal > 0 && currentMarginPercent < safeMarginTargetPercent - 0.05;
+
+  const isRisky =
+    recommendedDiscountAmount <= 0 ||
+    isCurrentDiscountOverSafe ||
+    isCurrentOverFotLimit ||
+    isCurrentBelowMarginTarget ||
+    currentMarginAmount < 0;
+
+  let statusMessage: string;
+  if (currentMarginAmount < 0) {
+    statusMessage = `Введённая сумма договора (${formatCurrency(currentFinalTotal)}) ниже прогнозных затрат (${formatCurrency(forecastTotalCosts)}) — проект уходит в минус.`;
+  } else if (isCurrentDiscountOverSafe) {
+    statusMessage = `Текущая скидка (${formatCurrency(currentDiscountAmount)}) превышает безопасный лимит (${formatCurrency(recommendedDiscountAmount)}): ФОТ вырастет до ${currentFotPercent.toFixed(1)}% (порог ${fotLimitPercent}%), маржа снизится до ${currentMarginPercent.toFixed(1)}%.`;
+  } else if (recommendedDiscountAmount <= 0) {
+    statusMessage = `Безопасная скидка — 0 ₽: при прогнозном ФОТ ${baseFotPercent.toFixed(1)}% и общих затратах ${formatCurrency(forecastTotalCosts)} снижение цены выведет проект за порог ФОТ ${fotLimitPercent}% или ниже маржи ${safeMarginTargetPercent}%.`;
+  } else if (limitingFactor === 'fot_limit') {
+    statusMessage = `Ограничено порогом ФОТ ${fotLimitPercent}%: при скидке до ${formatCurrency(recommendedDiscountAmount)} доля команды составит ${fotPercentAfterRecommended.toFixed(1)}%, а маржа — ${marginPercentAfterRecommended.toFixed(1)}%.`;
+  } else {
+    statusMessage = `Ограничено целевой маржой ${safeMarginTargetPercent}%: при скидке до ${formatCurrency(recommendedDiscountAmount)} ФОТ составит ${fotPercentAfterRecommended.toFixed(1)}% (в пределах ${fotLimitPercent}%), а маржа сохранится на уровне ${marginPercentAfterRecommended.toFixed(1)}%.`;
+  }
+
+  return {
+    baseTotal,
+    currentFinalTotal,
+    currentDiscountAmount,
+    forecastFot,
+    forecastOverhead,
+    forecastTotalCosts,
+    fotLimitPercent,
+    safeMarginTargetPercent,
+    baseFotPercent,
+    baseMarginPercent,
+    currentFotPercent,
+    currentMarginAmount,
+    currentMarginPercent,
+    maxDiscountByFot,
+    maxDiscountByMargin,
+    maxDiscountWithoutLoss,
+    recommendedDiscountAmount,
+    recommendedDiscountPercent,
+    newContractAfterRecommended,
+    fotPercentAfterRecommended,
+    marginAmountAfterRecommended,
+    marginPercentAfterRecommended,
+    limitingFactor,
+    isCurrentDiscountOverSafe,
+    isCurrentOverFotLimit,
+    isCurrentBelowMarginTarget,
+    isRisky,
+    statusMessage,
+  };
+}
+
+function normalizeSpecialistKey(raw: string | undefined | null): string {
+  return (raw || '').trim().toLowerCase().replace(/\s+/g, ' ');
+}
+
+function doesCostLineMatchTeamMember(
+  line: ProjectCostLine | null | undefined,
+  member: TeamMember
+): boolean {
+  if (!line || line.payMode === 'overhead' || line.role === 'Бензин и печать альбомов') {
+    return false;
+  }
+  if (line.memberId) {
+    return line.memberId === member.id;
+  }
+  const assigneeNorm = normalizeSpecialistKey(line.assigneeName);
+  if (!assigneeNorm) return false;
+  const roleNorm = normalizeSpecialistKey(member.roleTitle);
+  const codeNorm = normalizeSpecialistKey(member.code);
+  if (codeNorm && assigneeNorm === codeNorm) return true;
+  if (roleNorm && (assigneeNorm === roleNorm || assigneeNorm.includes(roleNorm))) return true;
+  if (roleNorm && assigneeNorm.length >= 3 && roleNorm.includes(assigneeNorm)) return true;
+  return false;
+}
+
+/**
+ * Aggregates workload and payouts per specialist across ALL projects in the studio.
+ * Strictly isolates each project's own cost lines / allocations so budgets never mix across projects,
+ * while summing a specialist's combined load when they work on 2+ objects (e.g. a visualizer).
+ */
+export function calculateTeamWorkloadSummary(
+  data: AppData,
+  forecastMonth: string
+): TeamMemberWorkloadSummary[] {
+  const projects = Array.isArray(data?.projects) ? data.projects : [];
+  const team = Array.isArray(data?.team) ? data.team : [];
+  const worklogs = Array.isArray(data?.worklogs) ? data.worklogs : [];
+
+  const matchedCostLineIds = new Set<string>();
+  const summaries: TeamMemberWorkloadSummary[] = [];
+
+  // Pre-compute journal salary allocations per project for forecastMonth
+  const salaryAllocByProject = new Map<string, SalaryAllocationDetail[]>();
+  for (const p of projects) {
+    if (!p) continue;
+    salaryAllocByProject.set(p.id, calculateProjectSalaryAllocations(data, p.id));
+  }
+
+  for (const member of team) {
+    if (!member) continue;
+    const projectWorkloads: TeamMemberProjectWorkload[] = [];
+    let paidForMonth = 0;
+
+    for (const p of projects) {
+      if (!p) continue;
+      const costLines = Array.isArray(p.costLines) ? p.costLines : [];
+      const memberLines = costLines.filter((cl) => {
+        if (!cl || matchedCostLineIds.has(cl.id)) return false;
+        return doesCostLineMatchTeamMember(cl, member);
+      });
+
+      const memberProjectWorklogs = worklogs.filter(
+        (w) => w && w.projectId === p.id && w.memberId === member.id
+      );
+      const memberSalaryAllocs = (salaryAllocByProject.get(p.id) || []).filter(
+        (a) => a.memberId === member.id
+      );
+      const hasSalariedCostLineOnProject = memberLines.some((l) => l.payMode === 'salary');
+      const inTeamIds = Array.isArray(p.teamIds) && p.teamIds.includes(member.id);
+
+      if (
+        memberLines.length === 0 &&
+        memberProjectWorklogs.length === 0 &&
+        memberSalaryAllocs.length === 0 &&
+        !inTeamIds
+      ) {
+        continue;
+      }
+
+      let projPlanned = 0;
+      let projPaid = 0;
+      const roleSet = new Set<string>();
+
+      for (const l of memberLines) {
+        matchedCostLineIds.add(l.id);
+        const effBudget = getCostLineEffectiveBudget(l);
+        const paid = Math.min(effBudget, Math.max(0, Number(l.paidAmount) || 0));
+        projPlanned += effBudget;
+        projPaid += paid;
+        if (l.role) roleSet.add(l.role);
+        if (paid > 0 && (l.paidDate || '').startsWith(forecastMonth)) {
+          paidForMonth += paid;
+        }
+      }
+
+      for (const wl of memberProjectWorklogs) {
+        const amt = Math.max(0, Number(wl.pieceworkAmount) || 0);
+        if (amt > 0) {
+          projPlanned += amt;
+          projPaid += amt;
+          if (wl.month === forecastMonth) {
+            paidForMonth += amt;
+          }
+        }
+      }
+
+      if (!hasSalariedCostLineOnProject && memberSalaryAllocs.length > 0) {
+        for (const alloc of memberSalaryAllocs) {
+          projPlanned += alloc.allocatedAmount;
+          projPaid += alloc.allocatedAmount;
+          if (alloc.month === forecastMonth) {
+            paidForMonth += alloc.allocatedAmount;
+          }
+        }
+      }
+
+      if (roleSet.size === 0 && member.costGroup) {
+        roleSet.add(member.costGroup);
+      }
+
+      projectWorkloads.push({
+        projectId: p.id,
+        projectName: p.name || 'Объект',
+        areaSqm: Math.max(0, Number(p.areaSqm) || 0),
+        roles: Array.from(roleSet),
+        plannedBudget: Math.round(projPlanned),
+        paidAmount: Math.round(projPaid),
+        remainingAmount: Math.max(0, Math.round(projPlanned - projPaid)),
+      });
+    }
+
+    let totalAssignedBudget = projectWorkloads.reduce((acc, pw) => acc + pw.plannedBudget, 0);
+    const paidTotal = projectWorkloads.reduce((acc, pw) => acc + pw.paidAmount, 0);
+    const totalWorkloadSqm = projectWorkloads.reduce((acc, pw) => acc + pw.areaSqm, 0);
+
+    if (
+      projectWorkloads.length === 0 &&
+      member.paymentType === 'salary' &&
+      (Number(member.monthlySalary) || 0) > 0
+    ) {
+      totalAssignedBudget = Math.round(Number(member.monthlySalary) || 0);
+    }
+
+    const remainingPayout = Math.max(0, Math.round(totalAssignedBudget - paidTotal));
+
+    summaries.push({
+      id: member.id,
+      memberId: member.id,
+      code: member.code || 'СОТ',
+      roleTitle: member.roleTitle || 'Сотрудник',
+      costGroup: member.costGroup || 'Прочие роли',
+      paymentTypeLabel: member.paymentType === 'salary' ? 'Оклад' : 'Сдельная',
+      isDirectoryMember: true,
+      assignedProjects: projectWorkloads,
+      totalWorkloadSqm,
+      totalAssignedBudget,
+      paidTotal,
+      paidForMonth: Math.round(paidForMonth),
+      remainingPayout,
+    });
+  }
+
+  // Also include external/unlinked specialists assigned by name directly inside project costLines
+  const unlinkedMap = new Map<
+    string,
+    {
+      displayName: string;
+      roles: Set<string>;
+      payModes: Set<string>;
+      byProject: Map<string, TeamMemberProjectWorkload>;
+      paidForMonth: number;
+    }
+  >();
+
+  for (const p of projects) {
+    if (!p) continue;
+    const costLines = Array.isArray(p.costLines) ? p.costLines : [];
+    for (const line of costLines) {
+      if (
+        !line ||
+        matchedCostLineIds.has(line.id) ||
+        line.payMode === 'overhead' ||
+        line.role === 'Бензин и печать альбомов'
+      ) {
+        continue;
+      }
+      const key = normalizeSpecialistKey(line.assigneeName);
+      if (!key) continue;
+
+      const effBudget = getCostLineEffectiveBudget(line);
+      const paid = Math.min(effBudget, Math.max(0, Number(line.paidAmount) || 0));
+
+      let bucket = unlinkedMap.get(key);
+      if (!bucket) {
+        bucket = {
+          displayName: (line.assigneeName || '').trim(),
+          roles: new Set<string>(),
+          payModes: new Set<string>(),
+          byProject: new Map<string, TeamMemberProjectWorkload>(),
+          paidForMonth: 0,
+        };
+        unlinkedMap.set(key, bucket);
+      }
+
+      if (line.role) bucket.roles.add(line.role);
+      bucket.payModes.add(line.payMode === 'salary' ? 'Оклад' : 'Сдельная');
+      if (paid > 0 && (line.paidDate || '').startsWith(forecastMonth)) {
+        bucket.paidForMonth += paid;
+      }
+
+      const existingProj = bucket.byProject.get(p.id);
+      if (existingProj) {
+        existingProj.plannedBudget += Math.round(effBudget);
+        existingProj.paidAmount += Math.round(paid);
+        existingProj.remainingAmount = Math.max(
+          0,
+          existingProj.plannedBudget - existingProj.paidAmount
+        );
+        if (line.role && !existingProj.roles.includes(line.role)) {
+          existingProj.roles.push(line.role);
+        }
+      } else {
+        bucket.byProject.set(p.id, {
+          projectId: p.id,
+          projectName: p.name || 'Объект',
+          areaSqm: Math.max(0, Number(p.areaSqm) || 0),
+          roles: line.role ? [line.role] : [],
+          plannedBudget: Math.round(effBudget),
+          paidAmount: Math.round(paid),
+          remainingAmount: Math.max(0, Math.round(effBudget - paid)),
+        });
+      }
+    }
+  }
+
+  for (const [key, bucket] of unlinkedMap.entries()) {
+    const projectWorkloads = Array.from(bucket.byProject.values());
+    const totalAssignedBudget = projectWorkloads.reduce((acc, pw) => acc + pw.plannedBudget, 0);
+    const paidTotal = projectWorkloads.reduce((acc, pw) => acc + pw.paidAmount, 0);
+    const totalWorkloadSqm = projectWorkloads.reduce((acc, pw) => acc + pw.areaSqm, 0);
+
+    summaries.push({
+      id: `ext_${key}`,
+      code: 'СПЕЦ',
+      roleTitle: bucket.displayName,
+      costGroup: Array.from(bucket.roles).join(', ') || 'Исполнитель',
+      paymentTypeLabel: Array.from(bucket.payModes).join(' / ') || 'Сдельная',
+      isDirectoryMember: false,
+      assignedProjects: projectWorkloads,
+      totalWorkloadSqm,
+      totalAssignedBudget,
+      paidTotal,
+      paidForMonth: Math.round(bucket.paidForMonth),
+      remainingPayout: Math.max(0, Math.round(totalAssignedBudget - paidTotal)),
+    });
+  }
+
+  return summaries;
+}
+
+/**
+ * Returns cross-project presence per specialist key (memberId or normalized assigneeName)
+ * so a project's cost table can badge specialists who also work on other studio projects
+ * while keeping each project's budget strictly isolated.
+ */
+export function getSpecialistCrossProjectStats(
+  projects: Project[]
+): Map<string, { projectCount: number; projectNames: string[]; totalStudioBudget: number }> {
+  const tracker = new Map<
+    string,
+    { projectIds: Set<string>; projectNames: string[]; totalStudioBudget: number }
+  >();
+
+  const safeProjects = Array.isArray(projects) ? projects : [];
+  for (const p of safeProjects) {
+    if (!p) continue;
+    const costLines = Array.isArray(p.costLines) ? p.costLines : [];
+    for (const line of costLines) {
+      if (!line || line.payMode === 'overhead' || line.role === 'Бензин и печать альбомов') {
+        continue;
+      }
+      const effBudget = getCostLineEffectiveBudget(line);
+      const keys: string[] = [];
+      if (line.memberId) keys.push(`id:${line.memberId}`);
+      const nameKey = normalizeSpecialistKey(line.assigneeName);
+      if (nameKey) keys.push(`name:${nameKey}`);
+
+      for (const k of keys) {
+        let entry = tracker.get(k);
+        if (!entry) {
+          entry = { projectIds: new Set<string>(), projectNames: [], totalStudioBudget: 0 };
+          tracker.set(k, entry);
+        }
+        if (!entry.projectIds.has(p.id)) {
+          entry.projectIds.add(p.id);
+          entry.projectNames.push(p.name || 'Объект');
+        }
+        entry.totalStudioBudget += effBudget;
+      }
+    }
+  }
+
+  const result = new Map<
+    string,
+    { projectCount: number; projectNames: string[]; totalStudioBudget: number }
+  >();
+  for (const [k, v] of tracker.entries()) {
+    result.set(k, {
+      projectCount: v.projectIds.size,
+      projectNames: v.projectNames,
+      totalStudioBudget: Math.round(v.totalStudioBudget),
+    });
+  }
+  return result;
 }

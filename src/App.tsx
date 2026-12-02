@@ -1405,6 +1405,7 @@ function AppContent() {
               proposals={data.commercialProposals ?? []}
               projects={data.projects}
               activeProposalId={selectedProposalId}
+              defaultFotLimitPercent={data.settings?.defaultFotLimitPercent ?? 45}
               onSelectProposal={(id) => setSelectedProposalId(id)}
               onCreateProposal={handleCreateProposal}
               onUpdateProposal={handleUpdateProposal}

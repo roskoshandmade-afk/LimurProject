@@ -16,13 +16,17 @@ import {
   formatNumber,
   getCostLineEffectiveBudget,
   getCostLineEffectivePayableNow,
+  getSpecialistCrossProjectStats,
   getTodayIso,
 } from '../utils/calculations';
+import { FotThresholdExplainer } from './FotThresholdExplainer';
 
 interface ProjectCostLinesSectionProps {
   project: Project;
+  allProjects?: Project[];
   team: TeamMember[];
   finance: ProjectFinanceSummary;
+  defaultFotLimitPercent?: number;
   onUpdateProject: (updated: Project) => void;
 }
 
@@ -37,8 +41,10 @@ const COST_ROLES: ProjectCostRole[] = [
 
 export const ProjectCostLinesSection: React.FC<ProjectCostLinesSectionProps> = ({
   project,
+  allProjects,
   team,
   finance,
+  defaultFotLimitPercent = 45,
   onUpdateProject,
 }) => {
   const costLines = useMemo(
@@ -67,6 +73,11 @@ export const ProjectCostLinesSection: React.FC<ProjectCostLinesSectionProps> = (
   const salariedTeam = useMemo(
     () => team.filter((m) => m.paymentType === 'salary' && m.monthlySalary > 0),
     [team]
+  );
+
+  const crossProjectStats = useMemo(
+    () => getSpecialistCrossProjectStats(allProjects && allProjects.length > 0 ? allProjects : [project]),
+    [allProjects, project]
   );
 
   // Detect совмещение ролей (specialists assigned to 2+ roles on this project)
@@ -254,22 +265,32 @@ export const ProjectCostLinesSection: React.FC<ProjectCostLinesSectionProps> = (
     }
   };
 
-  const handleSelectSalariedMember = (id: string) => {
+  const handleSelectTeamMember = (id: string) => {
     setMemberId(id);
-    const m = salariedTeam.find((item) => item.id === id);
+    const m = team.find((item) => item.id === id);
     if (!m) return;
-    setMonthlySalary(String(m.monthlySalary));
     if (!assigneeName.trim()) {
       setAssigneeName(m.roleTitle);
     }
-    if (m.allocationBasis === 'area') {
-      setSalaryUnit('sqm');
-      setWorkedUnits(String(project.areaSqm || 50));
-      setMonthlyCapacityUnits('200');
-    } else {
-      setSalaryUnit('days');
-      setWorkedUnits('5');
-      setMonthlyCapacityUnits('22');
+    if (m.paymentType === 'salary' && m.monthlySalary > 0) {
+      setMonthlySalary(String(m.monthlySalary));
+      if (payMode === 'salary') {
+        if (m.allocationBasis === 'area') {
+          setSalaryUnit('sqm');
+          setWorkedUnits(String(project.areaSqm || 50));
+          setMonthlyCapacityUnits('200');
+        } else {
+          setSalaryUnit('days');
+          setWorkedUnits('5');
+          setMonthlyCapacityUnits('22');
+        }
+      }
+    } else if (payMode === 'piecework' && m.pieceworkRate > 0 && (!budgetAmount || budgetAmount === '40000')) {
+      const est =
+        m.pieceworkUnit === 'м²' && project.areaSqm > 0
+          ? Math.round(m.pieceworkRate * project.areaSqm)
+          : Math.round(m.pieceworkRate);
+      if (est > 0) setBudgetAmount(String(est));
     }
   };
 
@@ -448,6 +469,14 @@ export const ProjectCostLinesSection: React.FC<ProjectCostLinesSectionProps> = (
         </div>
       </div>
 
+      {/* Collapsible Explanation of 45% FOT Threshold & Multi-Project Specialists */}
+      <div className="border-b border-[#D4D4D4] px-4 py-2.5 sm:px-5">
+        <FotThresholdExplainer
+          fotLimitPercent={finance.fotLimitPercent || defaultFotLimitPercent}
+          compact={true}
+        />
+      </div>
+
       {/* Add / Edit Cost Line Form */}
       {showForm && (
         <form
@@ -527,11 +556,11 @@ export const ProjectCostLinesSection: React.FC<ProjectCostLinesSectionProps> = (
             {payMode === 'salary' ? (
               <div>
                 <label className="mb-1 block text-[11px] font-medium text-[#525252]">
-                  Окладник из справочника (опц.)
+                  Сотрудник из справочника (опц.)
                 </label>
                 <select
                   value={memberId}
-                  onChange={(e) => handleSelectSalariedMember(e.target.value)}
+                  onChange={(e) => handleSelectTeamMember(e.target.value)}
                   className="h-9 w-full border border-[#D4D4D4] bg-white px-2.5 text-xs text-[#0A0A0A] focus:border-[#0A0A0A] focus:outline-none"
                 >
                   <option value="">Задать оклад вручную</option>
@@ -556,6 +585,26 @@ export const ProjectCostLinesSection: React.FC<ProjectCostLinesSectionProps> = (
                   onChange={(e) => setBudgetAmount(e.target.value)}
                   className="h-9 w-full border border-[#0A0A0A] bg-white px-3 font-mono text-xs font-semibold tabular-nums text-[#0A0A0A] focus:outline-none"
                 />
+              </div>
+            )}
+
+            {payMode === 'piecework' && team.length > 0 && (
+              <div>
+                <label className="mb-1 block text-[11px] font-medium text-[#525252]">
+                  Привязка к сотруднику (для 2+ объектов)
+                </label>
+                <select
+                  value={memberId}
+                  onChange={(e) => handleSelectTeamMember(e.target.value)}
+                  className="h-9 w-full border border-[#D4D4D4] bg-white px-2.5 text-xs text-[#0A0A0A] focus:border-[#0A0A0A] focus:outline-none"
+                >
+                  <option value="">Без привязки (по имени)</option>
+                  {team.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.code} · {m.roleTitle}
+                    </option>
+                  ))}
+                </select>
               </div>
             )}
 
@@ -770,10 +819,16 @@ export const ProjectCostLinesSection: React.FC<ProjectCostLinesSectionProps> = (
                 const remaining = Math.max(0, effBudget - paid);
                 const paidPct = effBudget > 0 ? Math.round((paid / effBudget) * 100) : 100;
                 const remPct = effBudget > 0 ? Math.max(0, 100 - paidPct) : 0;
-                const assigneeKey = line.assigneeName.trim().toLowerCase();
+                const assigneeKey = (line.assigneeName || '').trim().toLowerCase();
                 const multiInfo =
                   line.payMode !== 'overhead' ? assigneeCounts.get(assigneeKey) : undefined;
                 const isMultiRole = Boolean(multiInfo && multiInfo.count > 1);
+                const crossInfo =
+                  line.payMode !== 'overhead'
+                    ? (line.memberId ? crossProjectStats.get(`id:${line.memberId}`) : undefined) ||
+                      crossProjectStats.get(`name:${assigneeKey}`)
+                    : undefined;
+                const isMultiProject = Boolean(crossInfo && crossInfo.projectCount >= 2);
                 const isSettled = remaining === 0;
 
                 return (
@@ -794,6 +849,14 @@ export const ProjectCostLinesSection: React.FC<ProjectCostLinesSectionProps> = (
                             title={`Сотрудник совмещает ${multiInfo!.count} роли на этом объекте (итого ${formatCurrency(multiInfo!.totalBudget)})`}
                           >
                             совмещение ×{multiInfo!.count}
+                          </span>
+                        )}
+                        {isMultiProject && crossInfo && (
+                          <span
+                            className="border border-[#2563EB] bg-[#EFF6FF] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[#1D4ED8]"
+                            title={`Работает на ${crossInfo.projectCount} объектах (${crossInfo.projectNames.join(', ')}), всего по студии ${formatCurrency(crossInfo.totalStudioBudget)}. В этот объект включена только сумма по данному проекту.`}
+                          >
+                            {crossInfo.projectCount} об. в студии
                           </span>
                         )}
                       </div>
