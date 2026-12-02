@@ -2,30 +2,19 @@ import React, { useMemo, useState } from 'react';
 import {
   AlertTriangle,
   ArrowUpRight,
-  ExternalLink,
-  FileText,
-  FolderOpen,
-  LayoutGrid,
-  Link2,
-  Pencil,
-  Plus,
-  Ruler,
-  Search,
-  Table2,
-  Trash2,
-  Users,
-  Wallet,
   Calendar,
+  ChevronDown,
+  ChevronUp,
+  LayoutGrid,
+  Plus,
 } from 'lucide-react';
 import { AppData, Project, ProjectStatus, StudioExpense } from '../types';
 import {
-  calculateStudioPulse,
   calculateStudioCashAndMonthlyLedger,
+  calculateStudioPulse,
   formatCurrency,
-  formatDate,
   formatMonthLabel,
   getCurrentMonthIso,
-  getProjectProgress,
   shiftMonthIso,
 } from '../utils/calculations';
 import { ArchitecturalDonutChart, DonutSlice } from './ArchitecturalDonutChart';
@@ -34,6 +23,7 @@ import { StudioCashLedgerSection } from './StudioCashLedgerSection';
 interface StudioPulseViewProps {
   data: AppData;
   onSelectProject: (projectId: string) => void;
+  onSelectTeamMember?: (memberId: string) => void;
   onOpenNewProject: () => void;
   onEditProject: (project: Project) => void;
   onDeleteProject: (project: Project) => void;
@@ -55,13 +45,6 @@ const STATUS_FILTERS: Array<'Все' | ProjectStatus> = [
   'Сдан',
 ];
 
-const PROJECT_STATUSES: ProjectStatus[] = [
-  'В работе',
-  'На паузе',
-  'Заморожен',
-  'Сдан',
-];
-
 const STUDIO_DONUT_COLORS = [
   '#0A0A0A',
   '#3B3B3B',
@@ -71,79 +54,58 @@ const STUDIO_DONUT_COLORS = [
   '#DEDEDE',
 ];
 
-function normalizeUrl(url: string): string {
-  if (!url) return '';
-  if (/^https?:\/\//i.test(url)) return url;
-  return `https://${url}`;
-}
-
-function getStatusColorClass(status: ProjectStatus): string {
-  switch (status) {
-    case 'В работе':
-      return 'text-[#0A0A0A] font-semibold';
-    case 'Сдан':
-      return 'text-[#15803D] font-semibold';
-    case 'На паузе':
-      return 'text-[#D97706] font-semibold';
-    case 'Заморожен':
-      return 'text-[#737373] font-medium';
-  }
-}
-
 function getTrafficSignal(level: 'ok' | 'warning' | 'critical'): {
+  shortLabel: string;
   label: string;
   textClass: string;
-  barClass: string;
+  badgeClass: string;
   borderClass: string;
-  dotBg: string;
 } {
   if (level === 'critical') {
     return {
-      label: 'Зона риска / Просрочка',
+      shortLabel: 'Риск',
+      label: 'Зона риска',
       textClass: 'text-[#DC2626]',
-      barClass: 'bg-[#DC2626]',
+      badgeClass: 'border-[#DC2626] bg-[#FEF2F2] text-[#DC2626]',
       borderClass: 'border-[#DC2626]',
-      dotBg: 'bg-[#DC2626]',
     };
   }
   if (level === 'warning') {
     return {
-      label: 'Внимание / Ожидание',
-      textClass: 'text-[#D97706]',
-      barClass: 'bg-[#D97706]',
+      shortLabel: 'Внимание',
+      label: 'Внимание',
+      textClass: 'text-[#B45309]',
+      badgeClass: 'border-[#D97706] bg-[#FFFBEB] text-[#B45309]',
       borderClass: 'border-[#D97706]',
-      dotBg: 'bg-[#D97706]',
     };
   }
   return {
-    label: 'В графике (Норма)',
+    shortLabel: 'Норма',
+    label: 'В графике',
     textClass: 'text-[#15803D]',
-    barClass: 'bg-[#15803D]',
+    badgeClass: 'border-[#15803D] bg-[#F0FDF4] text-[#15803D]',
     borderClass: 'border-[#15803D]',
-    dotBg: 'bg-[#15803D]',
   };
 }
 
 export const StudioPulseView: React.FC<StudioPulseViewProps> = ({
   data,
   onSelectProject,
+  onSelectTeamMember,
   onOpenNewProject,
-  onEditProject,
-  onDeleteProject,
   onDeleteAllDemo,
-  onCopyClientLink,
-  onUpdateProjectStatus,
   onOpenBackup,
   onUpdateInitialCashBalance,
   onAddStudioExpense,
   onUpdateStudioExpense,
   onDeleteStudioExpense,
 }) => {
-  const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<'Все' | ProjectStatus>('Все');
   const [onlyRisk, setOnlyRisk] = useState(false);
-  const [viewMode, setViewMode] = useState<'cards' | 'table'>('cards');
   const [forecastMonth, setForecastMonth] = useState<string>(getCurrentMonthIso());
+  const [risksSectionOpen, setRisksSectionOpen] = useState(true);
+  const [allProjectsBudgetCostOpen, setAllProjectsBudgetCostOpen] = useState(true);
+  const [teamSectionOpen, setTeamSectionOpen] = useState(true);
 
   const pulse = useMemo(() => calculateStudioPulse(data), [data]);
   const monthlyLedger = useMemo(
@@ -157,18 +119,12 @@ export const StudioPulseView: React.FC<StudioPulseViewProps> = ({
   );
 
   const filteredProjects = useMemo(() => {
-    const q = search.trim().toLowerCase();
     return data.projects.filter((p) => {
       if (onlyRisk && !pulse.projectAtRisk[p.id]) return false;
       if (statusFilter !== 'Все' && p.status !== statusFilter) return false;
-      if (!q) return true;
-      return (
-        p.name.toLowerCase().includes(q) ||
-        p.address.toLowerCase().includes(q) ||
-        p.clientContact.toLowerCase().includes(q)
-      );
+      return true;
     });
-  }, [data.projects, search, statusFilter, onlyRisk, pulse.projectAtRisk]);
+  }, [data.projects, statusFilter, onlyRisk, pulse.projectAtRisk]);
 
   // Max financial value across all projects for normalized comparative chart
   const maxProjectChartValue = useMemo(() => {
@@ -198,12 +154,19 @@ export const StudioPulseView: React.FC<StudioPulseViewProps> = ({
       ? Math.round((pulse.totalPaid / pulse.totalContract) * 100)
       : 0;
 
-  // Team Member Summary calculations («Сотрудницы и объём работ»)
+  const fotOverallPct =
+    pulse.totalContract > 0
+      ? Math.round((pulse.totalFot / pulse.totalContract) * 100)
+      : 0;
+
+  // Team Member Summary calculations («Сотрудники и объёмы»)
   const teamMemberSummaries = useMemo(() => {
     return data.team.map((member) => {
       const assignedProjects = data.projects.filter((p) => {
         const inCostLines = (p.costLines || []).some(
-          (cl) => cl.memberId === member.id || cl.assigneeName.toLowerCase().includes(member.roleTitle.toLowerCase())
+          (cl) =>
+            cl.memberId === member.id ||
+            cl.assigneeName.toLowerCase().includes(member.roleTitle.toLowerCase())
         );
         const inTeamIds = p.teamIds?.includes(member.id);
         return inCostLines || inTeamIds;
@@ -216,7 +179,9 @@ export const StudioPulseView: React.FC<StudioPulseViewProps> = ({
       for (const p of assignedProjects) {
         totalWorkloadSqm += Number(p.areaSqm) || 0;
         const lines = (p.costLines || []).filter(
-          (cl) => cl.memberId === member.id || cl.assigneeName.toLowerCase().includes(member.roleTitle.toLowerCase())
+          (cl) =>
+            cl.memberId === member.id ||
+            cl.assigneeName.toLowerCase().includes(member.roleTitle.toLowerCase())
         );
         for (const l of lines) {
           const budget = l.budgetAmount || 0;
@@ -252,45 +217,21 @@ export const StudioPulseView: React.FC<StudioPulseViewProps> = ({
     });
   }, [data, forecastMonth]);
 
-  const renderQuickLinkButton = (
-    project: Project,
-    label: string,
-    url: string,
-    icon: React.ReactNode
-  ) => {
-    if (url && url.trim()) {
-      return (
-        <a
-          href={normalizeUrl(url.trim())}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="flex h-7 flex-1 items-center justify-center gap-1 border border-[#0A0A0A] bg-[#F4F4F4] px-1.5 text-[10px] font-semibold text-[#0A0A0A] transition-colors hover:bg-[#0A0A0A] hover:text-white whitespace-nowrap"
-          title={`Открыть: ${label}`}
-        >
-          {icon}
-          <span>{label}</span>
-          <ExternalLink className="h-2.5 w-2.5 opacity-60" />
-        </a>
-      );
-    }
-    return (
-      <button
-        type="button"
-        onClick={() => onEditProject(project)}
-        className="flex h-7 flex-1 items-center justify-center gap-1 border border-dashed border-[#D4D4D4] bg-white px-1.5 text-[10px] font-medium text-[#737373] transition-colors hover:border-[#0A0A0A] hover:text-[#0A0A0A] whitespace-nowrap"
-        title={`Добавить ссылку: ${label}`}
-      >
-        {icon}
-        <span>{label}</span>
-      </button>
+  const teamTotals = useMemo(() => {
+    return teamMemberSummaries.reduce(
+      (acc, item) => ({
+        assignedBudget: acc.assignedBudget + item.totalAssignedBudget,
+        remainingPayout: acc.remainingPayout + item.remainingPayout,
+      }),
+      { assignedBudget: 0, remainingPayout: 0 }
     );
-  };
+  }, [teamMemberSummaries]);
 
   return (
-    <div className="space-y-10">
+    <div className="min-w-0 space-y-7 sm:space-y-9">
       {/* Editorial Hero Header */}
-      <div className="flex flex-col justify-between gap-5 border-b-2 border-[#0A0A0A] pb-6 md:flex-row md:items-end">
-        <div>
+      <div className="flex flex-col justify-between gap-4 border-b-2 border-[#0A0A0A] pb-5 sm:gap-5 sm:pb-6 md:flex-row md:items-end">
+        <div className="min-w-0">
           <div className="text-xs text-[#525252]">
             Сводный аналитический дашборд · {data.projects.length}{' '}
             {data.projects.length === 1 ? 'объект' : 'объектов'} ·{' '}
@@ -298,17 +239,17 @@ export const StudioPulseView: React.FC<StudioPulseViewProps> = ({
               {pulse.totalAreaSqm} м²
             </span>
           </div>
-          <h1 className="mt-2 text-3xl font-bold tracking-tight text-[#0A0A0A] sm:text-4xl">
+          <h1 className="mt-1.5 text-2xl font-bold tracking-tight text-[#0A0A0A] sm:mt-2 sm:text-4xl">
             Пульс студии
           </h1>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2 sm:gap-2.5">
           <button
             type="button"
             onClick={() => setOnlyRisk((v) => !v)}
             aria-pressed={onlyRisk}
-            className={`flex min-h-[40px] items-center gap-2 border px-4 py-2 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
+            className={`flex min-h-[40px] items-center gap-1.5 border px-3 py-2 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 sm:gap-2 sm:px-4 ${
               onlyRisk
                 ? 'border-[#DC2626] bg-[#DC2626] text-white'
                 : pulse.riskProjectsCount > 0
@@ -325,7 +266,7 @@ export const StudioPulseView: React.FC<StudioPulseViewProps> = ({
           <button
             type="button"
             onClick={onOpenBackup}
-            className="min-h-[40px] border border-[#0A0A0A] bg-white px-4 py-2 text-xs font-medium text-[#0A0A0A] transition-colors hover:bg-[#F4F4F4] whitespace-nowrap shrink-0"
+            className="min-h-[40px] border border-[#0A0A0A] bg-white px-3 py-2 text-xs font-medium text-[#0A0A0A] transition-colors hover:bg-[#F4F4F4] whitespace-nowrap shrink-0 sm:px-4"
           >
             Резервная копия JSON
           </button>
@@ -333,7 +274,7 @@ export const StudioPulseView: React.FC<StudioPulseViewProps> = ({
           <button
             type="button"
             onClick={onOpenNewProject}
-            className="flex min-h-[40px] items-center gap-1.5 bg-[#0A0A0A] px-5 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#262626] whitespace-nowrap shrink-0"
+            className="flex min-h-[40px] items-center gap-1.5 bg-[#0A0A0A] px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#262626] whitespace-nowrap shrink-0 sm:px-5"
           >
             <Plus className="h-3.5 w-3.5" />
             Новый проект
@@ -343,7 +284,7 @@ export const StudioPulseView: React.FC<StudioPulseViewProps> = ({
 
       {/* Demo Template Notice */}
       {demoProjects.length > 0 && (
-        <div className="flex flex-col items-start justify-between gap-3 border border-[#0A0A0A] bg-[#F4F4F4] px-5 py-4 sm:flex-row sm:items-center">
+        <div className="flex flex-col items-start justify-between gap-3 border border-[#0A0A0A] bg-[#F4F4F4] px-4 py-3.5 sm:flex-row sm:items-center sm:px-5 sm:py-4">
           <p className="text-xs leading-relaxed text-[#525252]">
             <span className="font-semibold text-[#0A0A0A]">
               Активен демонстрационный портфель ({demoProjects.length}{' '}
@@ -354,7 +295,7 @@ export const StudioPulseView: React.FC<StudioPulseViewProps> = ({
           <button
             type="button"
             onClick={onDeleteAllDemo}
-            className="min-h-[36px] border border-[#0A0A0A] bg-white px-3.5 py-1.5 text-xs font-semibold text-[#0A0A0A] transition-colors hover:bg-[#0A0A0A] hover:text-white whitespace-nowrap shrink-0"
+            className="min-h-[40px] w-full border border-[#0A0A0A] bg-white px-3.5 py-2 text-xs font-semibold text-[#0A0A0A] transition-colors hover:bg-[#0A0A0A] hover:text-white sm:w-auto sm:whitespace-nowrap sm:shrink-0"
           >
             Удалить демо-данные и начать с нуля
           </button>
@@ -362,26 +303,25 @@ export const StudioPulseView: React.FC<StudioPulseViewProps> = ({
       )}
 
       {/* ─────────────────────────────────────────────────────────────
-          1. TOP: GRID OF OBJECT CARDS (Strictly 2 cards per row: grid-cols-1 md:grid-cols-2)
-             Traffic light coloring & "all info in one container"
-         ───────────────────────────────────────────────────────────── */}
-      <section aria-label="Ячейки объектов студии" className="space-y-4">
-        <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center border-b border-[#0A0A0A] pb-3">
-          <div className="flex items-center gap-2">
-            <LayoutGrid className="h-4 w-4 text-[#0A0A0A]" />
+          1. TOP: COMPACT PROJECT CARDS IN TWO COLUMNS (ZERO OVERLAP)
+          ───────────────────────────────────────────────────────────── */}
+      <section aria-label="Ячейки проектов студии" className="min-w-0 space-y-4">
+        <div className="flex flex-col justify-between gap-3 border-b border-[#0A0A0A] pb-3 sm:flex-row sm:items-center">
+          <div className="flex items-center gap-2 min-w-0">
+            <LayoutGrid className="h-4 w-4 shrink-0 text-[#0A0A0A]" />
             <h2 className="text-base font-bold tracking-tight text-[#0A0A0A]">
               Объекты студии (Пульс и светофор)
             </h2>
           </div>
-          <div className="flex items-center gap-2 text-xs text-[#525252]">
-            <span>Фильтр:</span>
+          <div className="flex flex-wrap items-center gap-1.5 text-xs text-[#525252]">
+            <span className="sr-only sm:not-sr-only">Фильтр:</span>
             <div className="flex flex-wrap gap-1">
               {STATUS_FILTERS.map((st) => (
                 <button
                   key={st}
                   type="button"
                   onClick={() => setStatusFilter(st)}
-                  className={`px-2.5 py-1 text-[11px] font-semibold transition-colors ${
+                  className={`min-h-[34px] px-2.5 py-1 text-[11px] font-semibold transition-colors ${
                     statusFilter === st
                       ? 'bg-[#0A0A0A] text-white'
                       : 'border border-[#D4D4D4] bg-white text-[#525252] hover:text-[#0A0A0A]'
@@ -406,242 +346,73 @@ export const StudioPulseView: React.FC<StudioPulseViewProps> = ({
             <button
               type="button"
               onClick={onOpenNewProject}
-              className="mt-4 inline-flex min-h-[38px] items-center gap-1.5 bg-[#0A0A0A] px-4 py-2 text-xs font-semibold text-white hover:bg-[#262626]"
+              className="mt-4 inline-flex min-h-[40px] items-center gap-1.5 bg-[#0A0A0A] px-4 py-2 text-xs font-semibold text-white hover:bg-[#262626]"
             >
               <Plus className="h-3.5 w-3.5" />
               Создать новый проект
             </button>
           </div>
         ) : (
-          <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
+          <div className="grid grid-cols-2 gap-2.5 sm:gap-4">
             {filteredProjects.map((project) => {
-              const fin = pulse.projectFinances[project.id];
-              const progress = getProjectProgress(project);
               const riskLevel = pulse.projectRiskLevel[project.id] || 'ok';
               const riskReasons = pulse.projectRiskReasons[project.id] || [];
               const signal = getTrafficSignal(riskLevel);
 
-              // Team members assigned by name
-              const costLines = Array.isArray(project.costLines) ? project.costLines : [];
-
               return (
                 <article
                   key={project.id}
-                  className={`flex flex-col justify-between border-2 bg-white shadow-sm transition-all hover:shadow-md ${signal.borderClass}`}
+                  className={`flex min-w-0 flex-col justify-between gap-2.5 overflow-hidden border-2 bg-white p-2.5 shadow-sm transition-shadow hover:shadow-md sm:gap-3 sm:p-4 ${signal.borderClass}`}
                 >
-                  {/* Traffic Light Header Banner */}
-                  <div className={`flex items-center justify-between px-4 py-2.5 text-xs font-bold text-white ${signal.barClass}`}>
-                    <div className="flex items-center gap-2">
-                      <span className="h-2.5 w-2.5 rounded-full bg-white animate-pulse" />
-                      <span>{signal.label}</span>
+                  <div className="min-w-0">
+                    {/* Compact Status Tag (Green / Gold / Red) */}
+                    <div className="flex items-center justify-between gap-1.5 min-w-0">
+                      <span
+                        className={`inline-flex max-w-full items-center truncate border px-1.5 py-0.5 text-[10px] font-bold leading-tight sm:px-2 sm:text-[11px] ${signal.badgeClass}`}
+                      >
+                        <span className="sm:hidden">{signal.shortLabel}</span>
+                        <span className="hidden sm:inline">{signal.label}</span>
+                      </span>
+                      <span className="shrink-0 font-mono text-[10px] tabular-nums text-[#525252] sm:text-[11px]">
+                        {project.areaSqm} м²
+                      </span>
                     </div>
-                    <div className="font-mono text-[11px] tabular-nums">
-                      Готовность: {progress}%
-                    </div>
+
+                    {/* Clean Title & Address without overlap */}
+                    <button
+                      type="button"
+                      onClick={() => onSelectProject(project.id)}
+                      className="mt-2 block w-full min-w-0 text-left focus:outline-none"
+                    >
+                      <h3 className="line-clamp-2 break-words text-[13px] font-bold leading-snug tracking-tight text-[#0A0A0A] underline-offset-4 hover:underline sm:text-base">
+                        {project.name}
+                      </h3>
+                      {project.address && (
+                        <p className="mt-1 truncate text-[11px] text-[#525252] sm:text-xs">
+                          {project.address}
+                        </p>
+                      )}
+                    </button>
+
+                    {riskReasons.length > 0 && (
+                      <p
+                        className={`mt-1.5 truncate text-[10px] font-medium leading-tight sm:text-[11px] ${signal.textClass}`}
+                        title={riskReasons.join(' · ')}
+                      >
+                        {riskReasons[0]}
+                      </p>
+                    )}
                   </div>
 
-                  <div className="flex flex-1 flex-col justify-between p-5 space-y-4">
-                    {/* Object Header Info */}
-                    <div>
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-2">
-                          <select
-                            aria-label={`Статус объекта ${project.name}`}
-                            value={project.status}
-                            onChange={(e) =>
-                              onUpdateProjectStatus(
-                                project.id,
-                                e.target.value as ProjectStatus
-                              )
-                            }
-                            className={`h-7 cursor-pointer border border-[#D4D4D4] bg-[#F4F4F4] px-2 text-[11px] focus:border-[#0A0A0A] focus:outline-none ${getStatusColorClass(
-                              project.status
-                            )}`}
-                          >
-                            {PROJECT_STATUSES.map((st) => (
-                              <option key={st} value={st} className="text-[#0A0A0A]">
-                                {st}
-                              </option>
-                            ))}
-                          </select>
-                          <span className="font-mono text-xs font-semibold tabular-nums text-[#0A0A0A]">
-                            {project.areaSqm} м²
-                          </span>
-                        </div>
-                        {project.startDate && (
-                          <span className="font-mono text-[11px] text-[#525252]">
-                            Старт: {formatDate(project.startDate)}
-                          </span>
-                        )}
-                      </div>
-
-                      <button
-                        type="button"
-                        onClick={() => onSelectProject(project.id)}
-                        className="mt-3 block w-full text-left"
-                      >
-                        <div className="flex items-center gap-2">
-                          <h3 className="text-lg font-bold tracking-tight text-[#0A0A0A] underline-offset-4 hover:underline">
-                            {project.name}
-                          </h3>
-                          {project.isDemo && (
-                            <span className="border border-[#D4D4D4] bg-[#F4F4F4] px-1.5 py-0.5 font-mono text-[9px] font-semibold tracking-wider text-[#525252]">
-                              ДЕМО
-                            </span>
-                          )}
-                        </div>
-                        <p className="mt-1 text-xs text-[#525252]">
-                          {project.address || 'Адрес не указан'} {project.clientContact ? `· Заказчик: ${project.clientContact}` : ''}
-                        </p>
-                      </button>
-
-                      {riskReasons.length > 0 && (
-                        <div className="mt-2 text-[11px] font-semibold text-[#DC2626]">
-                          Причины внимания: {riskReasons.join(' · ')}
-                        </div>
-                      )}
-                    </div>
-
-                    {/* Team on Project By Name (Поимённо) */}
-                    <div className="border-t border-[#D4D4D4] pt-3">
-                      <div className="flex items-center justify-between text-[11px] font-semibold text-[#0A0A0A]">
-                        <span className="flex items-center gap-1.5">
-                          <Users className="h-3.5 w-3.5 text-[#525252]" />
-                          Команда на объекте (поимённо):
-                        </span>
-                        <span className="font-mono text-[10px] text-[#525252]">
-                          {costLines.length} {costLines.length === 1 ? 'роль' : 'ролей'}
-                        </span>
-                      </div>
-                      {costLines.length === 0 ? (
-                        <p className="mt-1 text-[11px] text-[#737373]">
-                          Состав команды и строки затрат не назначены. Нажмите «Редактировать».
-                        </p>
-                      ) : (
-                        <div className="mt-2 space-y-1.5">
-                          {costLines.map((line) => (
-                            <div
-                              key={line.id}
-                              className="flex items-center justify-between bg-[#F4F4F4] px-2.5 py-1.5 text-xs"
-                            >
-                              <div className="min-w-0 pr-2">
-                                <span className="font-semibold text-[#0A0A0A]">
-                                  {line.assigneeName || line.role}
-                                </span>
-                                <span className="ml-1.5 text-[11px] text-[#525252]">
-                                  ({line.role})
-                                </span>
-                              </div>
-                              <div className="flex items-center gap-2 font-mono text-[11px] tabular-nums shrink-0">
-                                <span className="text-[#0A0A0A]">
-                                  {formatCurrency(line.budgetAmount || 0)}
-                                </span>
-                                <span className="text-[#15803D]">
-                                  вып. {formatCurrency(line.paidAmount || 0)}
-                                </span>
-                              </div>
-                            </div>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-
-                    {/* Client Financials & Balances */}
-                    <div className="grid grid-cols-3 gap-2 border-t border-[#D4D4D4] pt-3 text-xs">
-                      <div>
-                        <div className="text-[10px] text-[#525252]">КП / Оплачено</div>
-                        <div className="mt-0.5 font-mono font-bold tabular-nums text-[#0A0A0A]">
-                          {formatCurrency(fin.contractTotal)}
-                        </div>
-                        <div className="font-mono text-[10px] font-semibold tabular-nums text-[#15803D]">
-                          {fin.paidPercent}% ({formatCurrency(fin.paidTotal)})
-                        </div>
-                      </div>
-                      <div>
-                        <div className="text-[10px] text-[#525252]">Остаток КП</div>
-                        <div className="mt-0.5 font-mono font-bold tabular-nums text-[#0A0A0A]">
-                          {formatCurrency(fin.remainingTotal)}
-                        </div>
-                        <div className="font-mono text-[10px] tabular-nums text-[#525252]">
-                          ФОТ {fin.fotPercentOfContract.toFixed(0)}%
-                        </div>
-                      </div>
-                      <div className="text-right">
-                        <div className="text-[10px] text-[#525252]">Сальдо / Маржа</div>
-                        <div
-                          className={`mt-0.5 font-mono font-bold tabular-nums ${
-                            fin.isNegativeMargin ? 'text-[#DC2626]' : 'text-[#0A0A0A]'
-                          }`}
-                        >
-                          {formatCurrency(fin.projectedMarginAmount)}
-                        </div>
-                        <div className="font-mono text-[10px] tabular-nums text-[#15803D]">
-                          {fin.projectedMarginPercent.toFixed(1)}%
-                        </div>
-                      </div>
-                    </div>
-
-                    {/* Quick Access Links */}
-                    <div className="flex items-center gap-1.5 border-t border-[#D4D4D4] pt-3">
-                      {renderQuickLinkButton(
-                        project,
-                        'КП',
-                        project.links.proposalUrl,
-                        <FileText className="h-3 w-3 shrink-0" />
-                      )}
-                      {renderQuickLinkButton(
-                        project,
-                        'Обмер',
-                        project.links.measurementUrl,
-                        <Ruler className="h-3 w-3 shrink-0" />
-                      )}
-                      {renderQuickLinkButton(
-                        project,
-                        'Папка',
-                        project.links.folderUrl,
-                        <FolderOpen className="h-3 w-3 shrink-0" />
-                      )}
-                    </div>
-
-                    {/* Card Actions Strip */}
-                    <div className="flex items-center justify-between gap-1.5 border-t border-[#0A0A0A] pt-3">
-                      <button
-                        type="button"
-                        onClick={() => onSelectProject(project.id)}
-                        className="flex min-h-[36px] flex-1 items-center justify-center gap-1.5 bg-[#0A0A0A] px-3 text-xs font-semibold text-white transition-colors hover:bg-[#262626]"
-                      >
-                        Открыть объект
-                        <ArrowUpRight className="h-3.5 w-3.5" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => onCopyClientLink(project)}
-                        className="flex h-[36px] w-[36px] items-center justify-center border border-[#0A0A0A] bg-white text-[#0A0A0A] transition-colors hover:bg-[#0A0A0A] hover:text-white"
-                        title="Скопировать ссылку клиенту"
-                        aria-label="Скопировать ссылку клиенту"
-                      >
-                        <Link2 className="h-3.5 w-3.5" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => onEditProject(project)}
-                        className="flex h-[36px] w-[36px] items-center justify-center border border-[#D4D4D4] bg-white text-[#0A0A0A] transition-colors hover:border-[#0A0A0A]"
-                        title="Редактировать"
-                        aria-label="Редактировать"
-                      >
-                        <Pencil className="h-3.5 w-3.5" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => onDeleteProject(project)}
-                        className="flex h-[36px] w-[36px] items-center justify-center border border-[#D4D4D4] bg-white text-[#525252] transition-colors hover:border-[#DC2626] hover:text-[#DC2626]"
-                        title="Удалить"
-                        aria-label="Удалить"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </button>
-                    </div>
-                  </div>
+                  {/* Bottom CTA Button — never collides with title */}
+                  <button
+                    type="button"
+                    onClick={() => onSelectProject(project.id)}
+                    className="flex min-h-[38px] w-full items-center justify-center gap-1 bg-[#0A0A0A] px-2.5 py-2 text-[11px] font-semibold text-white transition-colors hover:bg-[#262626] sm:min-h-[40px] sm:text-xs"
+                  >
+                    <span>Перейти</span>
+                    <ArrowUpRight className="h-3.5 w-3.5 shrink-0" />
+                  </button>
                 </article>
               );
             })}
@@ -650,46 +421,310 @@ export const StudioPulseView: React.FC<StudioPulseViewProps> = ({
       </section>
 
       {/* ─────────────────────────────────────────────────────────────
-          2. BELOW OBJECTS:
-             - «Финансовый прогноз и чистый остаток за месяц» block
-             - «Сотрудницы и объём работ» block
-         ───────────────────────────────────────────────────────────── */}
-      <div className="grid grid-cols-1 gap-8 xl:grid-cols-12">
+          2. RIGHT BELOW PROJECTS:
+             - «Общее финансовое положение студии» (4 key KPI cards)
+             - Общие финансовые графики (Бюджет/Оплаты/Затраты + Структура затрат)
+          ───────────────────────────────────────────────────────────── */}
+      <section aria-label="Общее финансовое положение и графики студии" className="min-w-0 space-y-5">
+        {/* Overall Financial Position Strip */}
+        <div className="min-w-0 overflow-hidden border border-[#0A0A0A] bg-white">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#0A0A0A] bg-[#F4F4F4] px-4 py-2.5 sm:px-5">
+            <h2 className="text-xs font-bold uppercase tracking-wider text-[#0A0A0A]">
+              Общее финансовое положение студии
+            </h2>
+            <span className="font-mono text-[11px] tabular-nums text-[#525252]">
+              В работе: {pulse.activeProjectsCount} · Пауза: {pulse.pausedProjectsCount}
+            </span>
+          </div>
+
+          <div className="grid grid-cols-2 gap-px bg-[#D4D4D4] lg:grid-cols-4">
+            {/* 1. Cash on Hand Today (Dark Focal Card) */}
+            <div className="min-w-0 bg-[#0A0A0A] p-3.5 text-white sm:p-4">
+              <div className="text-[11px] text-[#A3A3A3]">Касса на сегодня</div>
+              <div
+                className={`mt-1.5 truncate font-mono text-base font-bold tabular-nums sm:text-xl ${
+                  pulse.cashOnHandToday < 0 ? 'text-[#F87171]' : 'text-[#4ADE80]'
+                }`}
+              >
+                {pulse.cashOnHandToday >= 0 ? '' : '−'}
+                {formatCurrency(Math.abs(pulse.cashOnHandToday))}
+              </div>
+              <div className="mt-1 truncate text-[10px] text-[#A3A3A3] sm:text-[11px]">
+                Нач. остаток: {formatCurrency(pulse.initialCashBalance)}
+              </div>
+            </div>
+
+            {/* 2. Contract Portfolio & Paid */}
+            <div className="min-w-0 bg-white p-3.5 sm:p-4">
+              <div className="text-[11px] text-[#525252]">Портфель КП</div>
+              <div className="mt-1.5 truncate font-mono text-base font-bold tabular-nums text-[#0A0A0A] sm:text-xl">
+                {formatCurrency(pulse.totalContract)}
+              </div>
+              <div className="mt-1 truncate font-mono text-[10px] font-semibold tabular-nums text-[#15803D] sm:text-[11px]">
+                Получено {paidOverallPct}% · {formatCurrency(pulse.totalPaid)}
+              </div>
+            </div>
+
+            {/* 3. Total Costs & FOT */}
+            <div className="min-w-0 bg-white p-3.5 sm:p-4">
+              <div className="text-[11px] text-[#525252]">Затраты и ФОТ</div>
+              <div className="mt-1.5 truncate font-mono text-base font-bold tabular-nums text-[#0A0A0A] sm:text-xl">
+                {formatCurrency(pulse.totalCosts)}
+              </div>
+              <div className="mt-1 truncate font-mono text-[10px] tabular-nums text-[#525252] sm:text-[11px]">
+                ФОТ {fotOverallPct}% · Дебит: {formatCurrency(pulse.totalReceivables)}
+              </div>
+            </div>
+
+            {/* 4. Projected Studio Margin */}
+            <div className="min-w-0 bg-white p-3.5 sm:p-4">
+              <div className="text-[11px] text-[#525252]">Прогноз прибыли</div>
+              <div
+                className={`mt-1.5 truncate font-mono text-base font-bold tabular-nums sm:text-xl ${
+                  pulse.totalMargin < 0 ? 'text-[#DC2626]' : 'text-[#15803D]'
+                }`}
+              >
+                {pulse.totalMargin >= 0 ? '+' : '−'}
+                {formatCurrency(Math.abs(pulse.totalMargin))}
+              </div>
+              <div className="mt-1 truncate font-mono text-[10px] font-semibold tabular-nums text-[#525252] sm:text-[11px]">
+                Ср. маржа: {pulse.averageMarginPercent.toFixed(1)}%
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* Studio-Wide Summary Charts (Comparison Across Projects + Cost Structure Donut) */}
+        {data.projects.length > 0 && (
+          <div className="grid grid-cols-1 gap-5 sm:gap-6 xl:grid-cols-12">
+            {/* Chart A: Collapsible Horizontal 3-Bar Comparison Across All Projects */}
+            <div className="min-w-0 overflow-hidden border border-[#0A0A0A] bg-white p-4 sm:p-6 xl:col-span-7">
+              <div className="flex items-start justify-between gap-3 border-b border-[#0A0A0A] pb-3.5">
+                <div className="min-w-0">
+                  <div className="text-[11px] text-[#525252]">
+                    Сравнительный срез · {data.projects.length}{' '}
+                    {data.projects.length === 1 ? 'объект' : 'объектов'}
+                  </div>
+                  <h2 className="mt-0.5 text-sm font-bold leading-snug tracking-tight text-[#0A0A0A] sm:text-base">
+                    Бюджет КП vs Получено vs Затраты по объектам
+                  </h2>
+                </div>
+
+                {/* Clear Collapse / Expand Toggle Button with Chevron */}
+                <button
+                  type="button"
+                  onClick={() => setAllProjectsBudgetCostOpen((v) => !v)}
+                  aria-expanded={allProjectsBudgetCostOpen}
+                  aria-label={
+                    allProjectsBudgetCostOpen
+                      ? 'Свернуть бюджет и затраты по объектам'
+                      : 'Развернуть бюджет и затраты по объектам'
+                  }
+                  className="flex min-h-[40px] shrink-0 items-center gap-1.5 border border-[#0A0A0A] bg-white px-3 py-1.5 text-xs font-semibold text-[#0A0A0A] transition-colors hover:bg-[#0A0A0A] hover:text-white whitespace-nowrap"
+                >
+                  <span>{allProjectsBudgetCostOpen ? 'Свернуть' : 'Развернуть'}</span>
+                  {allProjectsBudgetCostOpen ? (
+                    <ChevronUp className="h-4 w-4 shrink-0" />
+                  ) : (
+                    <ChevronDown className="h-4 w-4 shrink-0" />
+                  )}
+                </button>
+              </div>
+
+              {/* Always-visible Compact Portfolio Totals Summary */}
+              <div className="mt-3.5 grid grid-cols-3 gap-2 border border-[#D4D4D4] bg-[#F4F4F4] p-2.5 sm:p-3">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1 text-[10px] text-[#525252] sm:text-[11px]">
+                    <span className="inline-block h-2 w-2.5 shrink-0 border border-[#0A0A0A] bg-[#E5E5E5]" />
+                    <span className="truncate">Бюджет КП</span>
+                  </div>
+                  <div className="mt-1 truncate font-mono text-xs font-bold tabular-nums text-[#0A0A0A] sm:text-sm">
+                    {formatCurrency(pulse.totalContract)}
+                  </div>
+                </div>
+
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1 text-[10px] text-[#525252] sm:text-[11px]">
+                    <span className="inline-block h-2 w-2.5 shrink-0 bg-[#15803D]" />
+                    <span className="truncate">Получено ({paidOverallPct}%)</span>
+                  </div>
+                  <div className="mt-1 truncate font-mono text-xs font-bold tabular-nums text-[#15803D] sm:text-sm">
+                    {formatCurrency(pulse.totalPaid)}
+                  </div>
+                </div>
+
+                <div className="min-w-0 text-right">
+                  <div className="flex items-center justify-end gap-1 text-[10px] text-[#525252] sm:text-[11px]">
+                    <span className="inline-block h-2 w-2.5 shrink-0 bg-[#0A0A0A]" />
+                    <span className="truncate">Затраты</span>
+                  </div>
+                  <div className="mt-1 truncate font-mono text-xs font-bold tabular-nums text-[#0A0A0A] sm:text-sm">
+                    {formatCurrency(pulse.totalCosts)}
+                  </div>
+                </div>
+              </div>
+
+              {allProjectsBudgetCostOpen && (
+                <div className="mt-4 divide-y divide-[#D4D4D4]">
+                  {data.projects.map((project) => {
+                    const fin = pulse.projectFinances[project.id];
+                    const kpW = (fin.contractTotal / maxProjectChartValue) * 100;
+                    const paidW = (fin.paidTotal / maxProjectChartValue) * 100;
+                    const costW = (fin.totalCosts / maxProjectChartValue) * 100;
+                    const isDanger =
+                      fin.isOverFotLimit || fin.isNegativeMargin || fin.isCashNegative;
+
+                    return (
+                      <div key={project.id} className="py-3.5 first:pt-1 last:pb-0">
+                        <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1">
+                          <button
+                            type="button"
+                            onClick={() => onSelectProject(project.id)}
+                            className="text-left text-xs font-bold text-[#0A0A0A] underline-offset-4 hover:underline"
+                          >
+                            {project.name}
+                          </button>
+                          <div className="flex items-center gap-1.5 font-mono text-[11px] tabular-nums">
+                            <span className="text-[#525252]">
+                              ФОТ {fin.fotPercentOfContract.toFixed(0)}%/{fin.fotLimitPercent}%
+                            </span>
+                            <span className="text-[#D4D4D4]">·</span>
+                            <span
+                              className={
+                                fin.isNegativeMargin
+                                  ? 'font-bold text-[#DC2626]'
+                                  : fin.isCashNegative
+                                  ? 'font-bold text-[#D97706]'
+                                  : 'font-bold text-[#15803D]'
+                              }
+                            >
+                              Маржа {fin.projectedMarginPercent.toFixed(1)}%
+                            </span>
+                          </div>
+                        </div>
+
+                        {/* 3 Stacked Horizontal Bars */}
+                        <div className="mt-2.5 space-y-1.5">
+                          <div className="grid grid-cols-[58px_1fr_auto] items-center gap-2">
+                            <span className="text-[11px] font-medium text-[#525252]">КП</span>
+                            <div className="h-2.5 bg-[#F4F4F4]">
+                              <div
+                                className="h-full border border-[#0A0A0A] bg-[#E5E5E5]"
+                                style={{ width: `${Math.max(kpW > 0 ? 1.5 : 0, kpW)}%` }}
+                              />
+                            </div>
+                            <span className="text-right font-mono text-[11px] tabular-nums text-[#0A0A0A] whitespace-nowrap">
+                              {formatCurrency(fin.contractTotal)}
+                            </span>
+                          </div>
+
+                          <div className="grid grid-cols-[58px_1fr_auto] items-center gap-2">
+                            <span className="text-[11px] font-medium text-[#525252]">
+                              Оплачено
+                            </span>
+                            <div className="h-2.5 bg-[#F4F4F4]">
+                              <div
+                                className="h-full bg-[#15803D]"
+                                style={{ width: `${Math.max(paidW > 0 ? 1.5 : 0, paidW)}%` }}
+                              />
+                            </div>
+                            <span className="text-right font-mono text-[11px] font-semibold tabular-nums text-[#15803D] whitespace-nowrap">
+                              {formatCurrency(fin.paidTotal)}
+                            </span>
+                          </div>
+
+                          <div className="grid grid-cols-[58px_1fr_auto] items-center gap-2">
+                            <span className="text-[11px] font-medium text-[#525252]">Затраты</span>
+                            <div className="h-2.5 bg-[#F4F4F4]">
+                              <div
+                                className={`h-full ${isDanger ? 'bg-[#DC2626]' : 'bg-[#0A0A0A]'}`}
+                                style={{ width: `${Math.max(costW > 0 ? 1.5 : 0, costW)}%` }}
+                              />
+                            </div>
+                            <span
+                              className={`text-right font-mono text-[11px] font-semibold tabular-nums whitespace-nowrap ${
+                                isDanger ? 'text-[#DC2626]' : 'text-[#0A0A0A]'
+                              }`}
+                            >
+                              {formatCurrency(fin.totalCosts)}
+                            </span>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            {/* Chart B: Studio Cost Structure Donut Chart */}
+            <div className="min-w-0 overflow-hidden border border-[#0A0A0A] bg-white p-4 sm:p-6 xl:col-span-5">
+              <div className="border-b border-[#0A0A0A] pb-3.5 sm:pb-4">
+                <div className="text-[11px] text-[#525252]">Распределение себестоимости</div>
+                <h2 className="mt-0.5 text-sm font-bold tracking-tight text-[#0A0A0A] sm:text-base">
+                  Структура затрат студии
+                </h2>
+              </div>
+
+              <div className="mt-5 sm:mt-6">
+                <ArchitecturalDonutChart
+                  slices={studioCostSlices}
+                  centerLabel="Всего затрат"
+                  centerValue={formatCurrency(pulse.totalCosts)}
+                  centerSublabel="100% по объектам"
+                  emptyText="Затраты появятся после внесения выработки команды"
+                />
+              </div>
+            </div>
+          </div>
+        )}
+      </section>
+
+      {/* ─────────────────────────────────────────────────────────────
+          3. MONTHLY FORECAST + COLLAPSIBLE «СОТРУДНИКИ И ОБЪЁМЫ»
+          ───────────────────────────────────────────────────────────── */}
+      <div className="grid grid-cols-1 gap-6 sm:gap-8 xl:grid-cols-12">
         {/* Block A: Financial Forecast & Net Balance for Selected Month */}
-        <section aria-label="Финансовый прогноз за месяц" className="border border-[#0A0A0A] bg-white p-6 xl:col-span-6 space-y-5">
+        <section
+          aria-label="Финансовый прогноз за месяц"
+          className="min-w-0 overflow-hidden border border-[#0A0A0A] bg-white p-4 space-y-5 sm:p-6 xl:col-span-6"
+        >
           <div className="flex flex-col justify-between gap-3 border-b border-[#0A0A0A] pb-4 sm:flex-row sm:items-center">
-            <div>
+            <div className="min-w-0">
               <div className="text-[11px] text-[#525252]">Прогноз cash-flow и прибыли</div>
               <h2 className="text-base font-bold tracking-tight text-[#0A0A0A]">
                 Финансовый прогноз и чистый остаток за месяц
               </h2>
             </div>
             {/* Month Switcher */}
-            <div className="flex items-center border border-[#0A0A0A] bg-[#F4F4F4]">
+            <div className="flex w-full items-center justify-between border border-[#0A0A0A] bg-[#F4F4F4] sm:w-auto sm:shrink-0">
               <button
                 type="button"
                 onClick={() => setForecastMonth((m) => shiftMonthIso(m, -1))}
-                className="px-2 py-1 text-xs font-bold hover:bg-[#0A0A0A] hover:text-white"
+                className="flex h-10 w-10 items-center justify-center border-r border-[#D4D4D4] text-sm font-bold hover:bg-[#0A0A0A] hover:text-white sm:h-9 sm:w-8"
                 title="Предыдущий месяц"
+                aria-label="Предыдущий месяц"
               >
                 ‹
               </button>
-              <div className="flex items-center px-2">
-                <Calendar className="mr-1 h-3.5 w-3.5 text-[#525252]" />
+              <div className="flex min-w-0 flex-1 items-center justify-center px-2">
+                <Calendar className="mr-1.5 h-3.5 w-3.5 shrink-0 text-[#525252]" />
                 <input
                   type="month"
+                  aria-label="Месяц прогноза"
                   value={forecastMonth}
                   onChange={(e) => {
                     if (e.target.value) setForecastMonth(e.target.value);
                   }}
-                  className="bg-transparent font-mono text-xs font-semibold text-[#0A0A0A] focus:outline-none"
+                  className="min-w-0 bg-transparent font-mono text-xs font-semibold text-[#0A0A0A] focus:outline-none"
                 />
               </div>
               <button
                 type="button"
                 onClick={() => setForecastMonth((m) => shiftMonthIso(m, 1))}
-                className="px-2 py-1 text-xs font-bold hover:bg-[#0A0A0A] hover:text-white"
+                className="flex h-10 w-10 items-center justify-center border-l border-[#D4D4D4] text-sm font-bold hover:bg-[#0A0A0A] hover:text-white sm:h-9 sm:w-8"
                 title="Следующий месяц"
+                aria-label="Следующий месяц"
               >
                 ›
               </button>
@@ -697,103 +732,271 @@ export const StudioPulseView: React.FC<StudioPulseViewProps> = ({
           </div>
 
           <div className="space-y-3 text-xs">
-            <div className="flex items-center justify-between border-b border-[#D4D4D4] pb-2">
+            <div className="flex items-start justify-between gap-3 border-b border-[#D4D4D4] pb-2">
               <span className="text-[#525252]">Остаток в кассе на сегодня:</span>
-              <span className="font-mono font-bold tabular-nums text-[#0A0A0A]">
+              <span className="shrink-0 font-mono font-bold tabular-nums text-[#0A0A0A]">
                 {formatCurrency(pulse.cashOnHandToday)}
               </span>
             </div>
-            <div className="flex items-center justify-between border-b border-[#D4D4D4] pb-2">
-              <span className="text-[#15803D] font-medium">+ Ожидаемые/поступившие оплаты клиентов за месяц:</span>
-              <span className="font-mono font-bold tabular-nums text-[#15803D]">
+            <div className="flex items-start justify-between gap-3 border-b border-[#D4D4D4] pb-2">
+              <span className="font-medium text-[#15803D]">
+                + Ожидаемые/поступившие оплаты клиентов за месяц:
+              </span>
+              <span className="shrink-0 font-mono font-bold tabular-nums text-[#15803D]">
                 +{formatCurrency(monthlyLedger.monthDebit)}
               </span>
             </div>
-            <div className="flex items-center justify-between border-b border-[#D4D4D4] pb-2">
-              <span className="text-[#0A0A0A] font-medium">− Выплаты команде и чеки по объектам за месяц:</span>
-              <span className="font-mono font-bold tabular-nums text-[#0A0A0A]">
+            <div className="flex items-start justify-between gap-3 border-b border-[#D4D4D4] pb-2">
+              <span className="font-medium text-[#0A0A0A]">
+                − Выплаты команде и чеки по объектам за месяц:
+              </span>
+              <span className="shrink-0 font-mono font-bold tabular-nums text-[#0A0A0A]">
                 −{formatCurrency(monthlyLedger.monthCreditProjects)}
               </span>
             </div>
-            <div className="flex items-center justify-between border-b border-[#D4D4D4] pb-2">
-              <span className="text-[#DC2626] font-medium">− Прочие расходы студии (ЗП, налоги, офис):</span>
-              <span className="font-mono font-bold tabular-nums text-[#DC2626]">
+            <div className="flex items-start justify-between gap-3 border-b border-[#D4D4D4] pb-2">
+              <span className="font-medium text-[#DC2626]">
+                − Прочие расходы студии (ЗП, налоги, офис):
+              </span>
+              <span className="shrink-0 font-mono font-bold tabular-nums text-[#DC2626]">
                 −{formatCurrency(monthlyLedger.monthCreditStudio)}
               </span>
             </div>
           </div>
 
-          <div className="flex items-center justify-between border-t-2 border-[#0A0A0A] bg-[#0A0A0A] p-4 text-white">
-            <div>
-              <div className="text-[11px] text-[#A3A3A3]">Чистая прибыль / Сальдо за {formatMonthLabel(forecastMonth)}</div>
+          <div className="flex flex-col gap-2 border-t-2 border-[#0A0A0A] bg-[#0A0A0A] p-4 text-white sm:flex-row sm:items-center sm:justify-between">
+            <div className="min-w-0">
+              <div className="text-[11px] text-[#A3A3A3]">
+                Чистая прибыль / Сальдо за {formatMonthLabel(forecastMonth)}
+              </div>
               <div className="mt-1 font-mono text-2xl font-bold tabular-nums text-white">
                 {monthlyLedger.monthNet >= 0 ? '+' : '−'}
                 {formatCurrency(Math.abs(monthlyLedger.monthNet))}
               </div>
             </div>
-            <div className="text-right font-mono text-xs text-[#A3A3A3]">
-              Касса на конец мес.: <strong className="text-white">{formatCurrency(monthlyLedger.closingBalanceMonth)}</strong>
+            <div className="font-mono text-xs text-[#A3A3A3] sm:text-right">
+              Касса на конец мес.:{' '}
+              <strong className="text-white tabular-nums">
+                {formatCurrency(monthlyLedger.closingBalanceMonth)}
+              </strong>
             </div>
           </div>
         </section>
 
-        {/* Block B: Team Member Summary («Сотрудницы и объём работ») */}
-        <section aria-label="Сотрудницы и объём работ" className="border border-[#0A0A0A] bg-white p-6 xl:col-span-6 space-y-4">
-          <div className="border-b border-[#0A0A0A] pb-4">
-            <div className="text-[11px] text-[#525252]">Нагрузка и зарплаты по сотрудницам</div>
-            <h2 className="text-base font-bold tracking-tight text-[#0A0A0A]">
-              Сотрудницы и объём работ ({formatMonthLabel(forecastMonth)})
-            </h2>
+        {/* Block B: Collapsible Team Member Summary («Сотрудники и объёмы») */}
+        <section
+          aria-label="Сотрудники и объёмы"
+          className="min-w-0 overflow-hidden border border-[#0A0A0A] bg-white p-4 space-y-4 sm:p-6 xl:col-span-6"
+        >
+          <div className="flex items-start justify-between gap-3 border-b border-[#0A0A0A] pb-3.5">
+            <div className="min-w-0">
+              <div className="text-[11px] text-[#525252]">
+                Нагрузка и выплаты · {formatMonthLabel(forecastMonth)}
+              </div>
+              <h2 className="mt-0.5 text-base font-bold tracking-tight text-[#0A0A0A]">
+                Сотрудники и объёмы
+              </h2>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setTeamSectionOpen((v) => !v)}
+              aria-expanded={teamSectionOpen}
+              aria-label={
+                teamSectionOpen
+                  ? 'Свернуть блок «Сотрудники и объёмы»'
+                  : 'Развернуть блок «Сотрудники и объёмы»'
+              }
+              className="flex min-h-[40px] shrink-0 items-center gap-1.5 border border-[#0A0A0A] bg-white px-3 py-1.5 text-xs font-semibold text-[#0A0A0A] transition-colors hover:bg-[#0A0A0A] hover:text-white whitespace-nowrap"
+            >
+              <span>{teamSectionOpen ? 'Свернуть' : 'Развернуть'}</span>
+              {teamSectionOpen ? (
+                <ChevronUp className="h-4 w-4 shrink-0" />
+              ) : (
+                <ChevronDown className="h-4 w-4 shrink-0" />
+              )}
+            </button>
           </div>
 
-          <div className="overflow-x-auto max-h-[320px] overflow-y-auto">
-            <table className="w-full min-w-[500px] border-collapse text-left text-xs">
-              <thead>
-                <tr className="border-b border-[#0A0A0A] bg-[#F4F4F4] font-semibold text-[#0A0A0A]">
-                  <th className="px-3 py-2.5">Сотрудница / Роль</th>
-                  <th className="px-3 py-2.5 text-right">Объектов</th>
-                  <th className="px-3 py-2.5 text-right">Объём (м²)</th>
-                  <th className="px-3 py-2.5 text-right">Бюджет / Начислено</th>
-                  <th className="px-3 py-2.5 text-right">Остаток к выплате</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[#D4D4D4]">
-                {teamMemberSummaries.map(({ member, assignedProjects, totalWorkloadSqm, totalAssignedBudget, remainingPayout }) => (
-                  <tr key={member.id} className="hover:bg-[#F4F4F4]">
-                    <td className="px-3 py-2.5">
-                      <div className="font-bold text-[#0A0A0A]">{member.roleTitle}</div>
-                      <div className="text-[10px] text-[#525252]">
-                        {assignedProjects.length > 0 ? assignedProjects.map((p) => p.name).join(', ') : 'Без объектов в работе'}
-                      </div>
-                    </td>
-                    <td className="px-3 py-2.5 text-right font-mono tabular-nums text-[#0A0A0A]">
-                      {assignedProjects.length}
-                    </td>
-                    <td className="px-3 py-2.5 text-right font-mono tabular-nums text-[#0A0A0A]">
-                      {totalWorkloadSqm} м²
-                    </td>
-                    <td className="px-3 py-2.5 text-right font-mono font-semibold tabular-nums text-[#0A0A0A]">
-                      {formatCurrency(totalAssignedBudget)}
-                    </td>
-                    <td className="px-3 py-2.5 text-right font-mono font-bold tabular-nums text-[#15803D]">
-                      {formatCurrency(remainingPayout)}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+          {/* Compact Always-Visible Summary Strip */}
+          <div className="grid grid-cols-3 gap-2 border border-[#D4D4D4] bg-[#F4F4F4] p-2.5 sm:p-3">
+            <div className="min-w-0">
+              <div className="text-[10px] text-[#525252] sm:text-[11px]">Сотрудников</div>
+              <div className="mt-0.5 truncate font-mono text-xs font-bold tabular-nums text-[#0A0A0A] sm:text-sm">
+                {teamMemberSummaries.length}
+              </div>
+            </div>
+            <div className="min-w-0">
+              <div className="text-[10px] text-[#525252] sm:text-[11px]">Начислено</div>
+              <div className="mt-0.5 truncate font-mono text-xs font-bold tabular-nums text-[#0A0A0A] sm:text-sm">
+                {formatCurrency(teamTotals.assignedBudget)}
+              </div>
+            </div>
+            <div className="min-w-0 text-right">
+              <div className="text-[10px] text-[#525252] sm:text-[11px]">К выплате</div>
+              <div className="mt-0.5 truncate font-mono text-xs font-bold tabular-nums text-[#15803D] sm:text-sm">
+                {formatCurrency(teamTotals.remainingPayout)}
+              </div>
+            </div>
           </div>
+
+          {teamSectionOpen && (
+            <>
+              {teamMemberSummaries.length === 0 ? (
+                <div className="py-6 text-center text-xs text-[#525252]">
+                  Сотрудники ещё не добавлены в раздел «Команда».
+                </div>
+              ) : (
+                <div className="divide-y divide-[#D4D4D4]">
+                  {teamMemberSummaries.map(
+                    ({
+                      member,
+                      assignedProjects,
+                      totalWorkloadSqm,
+                      totalAssignedBudget,
+                      remainingPayout,
+                    }) => (
+                      <div key={member.id} className="py-3 first:pt-0 last:pb-0">
+                        {/* Top Line: Name/Role + Separate Go-To Button */}
+                        <div className="flex items-center justify-between gap-2.5">
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center gap-1.5 min-w-0">
+                              <span className="shrink-0 border border-[#0A0A0A] bg-[#F4F4F4] px-1.5 py-0.5 font-mono text-[10px] font-bold text-[#0A0A0A]">
+                                {member.code}
+                              </span>
+                              <span className="truncate text-sm font-bold text-[#0A0A0A]">
+                                {member.roleTitle}
+                              </span>
+                            </div>
+                            <div className="mt-0.5 truncate text-[11px] text-[#525252]">
+                              {member.costGroup} ·{' '}
+                              {member.paymentType === 'salary' ? 'Оклад' : 'Сдельная'}
+                            </div>
+                          </div>
+
+                          <button
+                            type="button"
+                            onClick={() => onSelectTeamMember?.(member.id)}
+                            className="inline-flex min-h-[38px] shrink-0 items-center gap-1 bg-[#0A0A0A] px-3 py-1.5 text-[11px] font-semibold text-white transition-colors hover:bg-[#262626] whitespace-nowrap"
+                            aria-label={`Перейти к сотруднику ${member.roleTitle}`}
+                          >
+                            <span>Перейти</span>
+                            <ArrowUpRight className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+
+                        {/* Concise Key Metrics Strip (Zero Horizontal Scroll) */}
+                        <div className="mt-2.5 grid grid-cols-3 gap-2 border border-[#E5E5E5] bg-[#F4F4F4] px-2.5 py-2">
+                          <div className="min-w-0">
+                            <div className="text-[10px] text-[#525252]">Нагрузка</div>
+                            <div className="mt-0.5 truncate font-mono text-[11px] font-semibold tabular-nums text-[#0A0A0A] sm:text-xs">
+                              {assignedProjects.length} об. · {totalWorkloadSqm} м²
+                            </div>
+                          </div>
+
+                          <div className="min-w-0">
+                            <div className="text-[10px] text-[#525252]">Начислено</div>
+                            <div className="mt-0.5 truncate font-mono text-[11px] font-semibold tabular-nums text-[#0A0A0A] sm:text-xs">
+                              {formatCurrency(totalAssignedBudget)}
+                            </div>
+                          </div>
+
+                          <div className="min-w-0 text-right">
+                            <div className="text-[10px] text-[#525252]">К выплате</div>
+                            <div className="mt-0.5 truncate font-mono text-[11px] font-bold tabular-nums text-[#15803D] sm:text-xs">
+                              {formatCurrency(remainingPayout)}
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    )
+                  )}
+                </div>
+              )}
+            </>
+          )}
         </section>
       </div>
 
       {/* ─────────────────────────────────────────────────────────────
-          3. AT THE VERY BOTTOM:
-             - Studio Cash Ledger & Expense Accounting tables
-             - Comparative charts & Risk Alerts
-         ───────────────────────────────────────────────────────────── */}
-      <div className="space-y-10 border-t-4 border-[#0A0A0A] pt-10">
-        <div>
-          <div className="text-xs font-bold text-[#0A0A0A] uppercase tracking-wider mb-3">
+          4. RISK ALERTS (COLLAPSIBLE) & DETAILED STUDIO CASH LEDGER
+          ───────────────────────────────────────────────────────────── */}
+      <div className="min-w-0 space-y-7 border-t-4 border-[#0A0A0A] pt-7 sm:space-y-9 sm:pt-9">
+        {/* Risk Alerts Strip (Collapsible) */}
+        {pulse.risks.length > 0 && (
+          <section
+            aria-label="Сигналы и риски"
+            className="min-w-0 overflow-hidden border border-[#0A0A0A] bg-white"
+          >
+            <button
+              type="button"
+              onClick={() => setRisksSectionOpen((v) => !v)}
+              aria-expanded={risksSectionOpen}
+              className="flex min-h-[48px] w-full items-center justify-between gap-2 border-b border-[#0A0A0A] bg-[#F4F4F4] px-4 py-3 text-left transition-colors hover:bg-[#E5E5E5] sm:px-5"
+            >
+              <div className="flex min-w-0 items-center gap-2 text-xs font-bold text-[#0A0A0A]">
+                <AlertTriangle className="h-4 w-4 shrink-0 text-[#DC2626]" />
+                <span className="truncate">Контроль рисков и отклонений</span>
+                <span className="shrink-0 border border-[#0A0A0A] bg-white px-2 py-0.5 font-mono text-[11px] tabular-nums">
+                  {pulse.risks.length}
+                </span>
+              </div>
+              <div className="flex shrink-0 items-center gap-1 text-xs font-semibold text-[#525252]">
+                <span className="hidden sm:inline">
+                  {risksSectionOpen ? 'Свернуть' : 'Развернуть'}
+                </span>
+                {risksSectionOpen ? (
+                  <ChevronUp className="h-4 w-4" />
+                ) : (
+                  <ChevronDown className="h-4 w-4" />
+                )}
+              </div>
+            </button>
+
+            {risksSectionOpen && (
+              <div className="divide-y divide-[#D4D4D4]">
+                {pulse.risks.map((risk) => (
+                  <div
+                    key={risk.id}
+                    className="flex flex-col justify-between gap-2 px-4 py-3.5 sm:flex-row sm:items-center sm:px-5"
+                  >
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-2 text-xs">
+                        <span
+                          className={
+                            risk.severity === 'critical'
+                              ? 'font-bold text-[#DC2626]'
+                              : 'font-bold text-[#B45309]'
+                          }
+                        >
+                          {risk.severity === 'critical' ? 'Критично' : 'Внимание'}
+                        </span>
+                        <span className="text-[#D4D4D4]">·</span>
+                        <span className="font-semibold text-[#0A0A0A] break-words">
+                          {risk.title}
+                        </span>
+                      </div>
+                      <p className="mt-0.5 text-xs text-[#525252] break-words">{risk.detail}</p>
+                    </div>
+                    {risk.projectId && (
+                      <button
+                        type="button"
+                        onClick={() => onSelectProject(risk.projectId!)}
+                        className="inline-flex min-h-[36px] items-center gap-1 self-start text-xs font-semibold text-[#0A0A0A] underline-offset-4 hover:underline sm:self-center whitespace-nowrap shrink-0"
+                      >
+                        К объекту
+                        <ArrowUpRight className="h-3.5 w-3.5" />
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+        )}
+
+        <div className="min-w-0">
+          <div className="mb-3 text-xs font-bold uppercase tracking-wider text-[#0A0A0A]">
             Детализированный кассовый учёт студии и прочие расходы
           </div>
           <StudioCashLedgerSection
@@ -805,203 +1008,6 @@ export const StudioPulseView: React.FC<StudioPulseViewProps> = ({
             onSelectProject={onSelectProject}
           />
         </div>
-
-        {/* Studio-Wide Summary Charts (Comparison Across Projects + Cost Structure Donut) */}
-        {data.projects.length > 0 && (
-          <section
-            aria-label="Сводная аналитика по всем проектам"
-            className="grid grid-cols-1 gap-6 xl:grid-cols-12"
-          >
-            {/* Chart A: Horizontal 3-Bar Comparison Across All Projects */}
-            <div className="border border-[#0A0A0A] bg-white p-6 xl:col-span-7">
-              <div className="flex flex-col justify-between gap-3 border-b border-[#0A0A0A] pb-4 sm:flex-row sm:items-end">
-                <div>
-                  <div className="text-[11px] text-[#525252]">Сравнительный срез портфеля</div>
-                  <h2 className="mt-0.5 text-base font-bold tracking-tight text-[#0A0A0A]">
-                    Бюджет КП vs Получено vs Затраты по объектам
-                  </h2>
-                </div>
-                <div className="flex flex-wrap items-center gap-3.5 text-[11px] text-[#525252]">
-                  <span className="flex items-center gap-1.5">
-                    <span className="inline-block h-2.5 w-3.5 border border-[#0A0A0A] bg-[#F4F4F4]" />
-                    Бюджет КП
-                  </span>
-                  <span className="flex items-center gap-1.5">
-                    <span className="inline-block h-2.5 w-3.5 bg-[#15803D]" />
-                    Получено
-                  </span>
-                  <span className="flex items-center gap-1.5">
-                    <span className="inline-block h-2.5 w-3.5 bg-[#0A0A0A]" />
-                    Затраты
-                  </span>
-                </div>
-              </div>
-
-              <div className="mt-5 divide-y divide-[#D4D4D4]">
-                {data.projects.map((project) => {
-                  const fin = pulse.projectFinances[project.id];
-                  const kpW = (fin.contractTotal / maxProjectChartValue) * 100;
-                  const paidW = (fin.paidTotal / maxProjectChartValue) * 100;
-                  const costW = (fin.totalCosts / maxProjectChartValue) * 100;
-                  const isDanger = fin.isOverFotLimit || fin.isNegativeMargin || fin.isCashNegative;
-
-                  return (
-                    <div key={project.id} className="py-4 first:pt-1 last:pb-0">
-                      <div className="flex flex-wrap items-baseline justify-between gap-2">
-                        <button
-                          type="button"
-                          onClick={() => onSelectProject(project.id)}
-                          className="text-left text-xs font-bold text-[#0A0A0A] underline-offset-4 hover:underline"
-                        >
-                          {project.name}
-                        </button>
-                        <div className="flex items-center gap-2 font-mono text-[11px] tabular-nums">
-                          <span className="text-[#525252]">
-                            ФОТ {fin.fotPercentOfContract.toFixed(0)}% / {fin.fotLimitPercent}%
-                          </span>
-                          <span className="text-[#D4D4D4]">·</span>
-                          <span
-                            className={
-                              fin.isNegativeMargin
-                                ? 'font-bold text-[#DC2626]'
-                                : fin.isCashNegative
-                                ? 'font-bold text-[#D97706]'
-                                : 'font-bold text-[#15803D]'
-                            }
-                          >
-                            Маржа {fin.projectedMarginPercent.toFixed(1)}%
-                          </span>
-                        </div>
-                      </div>
-
-                      {/* 3 Stacked Horizontal Bars */}
-                      <div className="mt-2.5 space-y-1.5">
-                        <div className="grid grid-cols-12 items-center gap-2">
-                          <span className="col-span-3 text-[11px] font-medium text-[#525252] sm:col-span-2">
-                            КП
-                          </span>
-                          <div className="col-span-6 h-2.5 bg-[#F4F4F4] sm:col-span-7">
-                            <div
-                              className="h-full border border-[#0A0A0A] bg-[#E5E5E5]"
-                              style={{ width: `${Math.max(kpW > 0 ? 1.5 : 0, kpW)}%` }}
-                            />
-                          </div>
-                          <span className="col-span-3 text-right font-mono text-[11px] tabular-nums text-[#0A0A0A]">
-                            {formatCurrency(fin.contractTotal)}
-                          </span>
-                        </div>
-
-                        <div className="grid grid-cols-12 items-center gap-2">
-                          <span className="col-span-3 text-[11px] font-medium text-[#525252] sm:col-span-2">
-                            Оплачено
-                          </span>
-                          <div className="col-span-6 h-2.5 bg-[#F4F4F4] sm:col-span-7">
-                            <div
-                              className="h-full bg-[#15803D]"
-                              style={{ width: `${Math.max(paidW > 0 ? 1.5 : 0, paidW)}%` }}
-                            />
-                          </div>
-                          <span className="col-span-3 text-right font-mono text-[11px] font-semibold tabular-nums text-[#15803D]">
-                            {formatCurrency(fin.paidTotal)}
-                          </span>
-                        </div>
-
-                        <div className="grid grid-cols-12 items-center gap-2">
-                          <span className="col-span-3 text-[11px] font-medium text-[#525252] sm:col-span-2">
-                            Затраты
-                          </span>
-                          <div className="col-span-6 h-2.5 bg-[#F4F4F4] sm:col-span-7">
-                            <div
-                              className={`h-full ${isDanger ? 'bg-[#DC2626]' : 'bg-[#0A0A0A]'}`}
-                              style={{ width: `${Math.max(costW > 0 ? 1.5 : 0, costW)}%` }}
-                            />
-                          </div>
-                          <span
-                            className={`col-span-3 text-right font-mono text-[11px] font-semibold tabular-nums ${
-                              isDanger ? 'text-[#DC2626]' : 'text-[#0A0A0A]'
-                            }`}
-                          >
-                            {formatCurrency(fin.totalCosts)}
-                          </span>
-                        </div>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-
-            {/* Chart B: Studio Cost Structure Donut Chart */}
-            <div className="border border-[#0A0A0A] bg-white p-6 xl:col-span-5">
-              <div className="border-b border-[#0A0A0A] pb-4">
-                <div className="text-[11px] text-[#525252]">Распределение себестоимости</div>
-                <h2 className="mt-0.5 text-base font-bold tracking-tight text-[#0A0A0A]">
-                  Структура затрат студии
-                </h2>
-              </div>
-
-              <div className="mt-6">
-                <ArchitecturalDonutChart
-                  slices={studioCostSlices}
-                  centerLabel="Всего затрат"
-                  centerValue={formatCurrency(pulse.totalCosts)}
-                  centerSublabel="100% по объектам"
-                  emptyText="Затраты появятся после внесения выработки команды"
-                />
-              </div>
-            </div>
-          </section>
-        )}
-
-        {/* Risk Alerts Strip */}
-        {pulse.risks.length > 0 && (
-          <section aria-label="Сигналы и риски" className="border border-[#0A0A0A] bg-white">
-            <div className="flex items-center justify-between border-b border-[#0A0A0A] bg-[#F4F4F4] px-5 py-3.5">
-              <div className="flex items-center gap-2 text-xs font-bold text-[#0A0A0A]">
-                <AlertTriangle className="h-4 w-4 text-[#DC2626]" />
-                Контроль рисков и отклонений
-              </div>
-              <span className="font-mono text-xs font-bold tabular-nums text-[#0A0A0A]">
-                {pulse.risks.length}
-              </span>
-            </div>
-            <div className="divide-y divide-[#D4D4D4]">
-              {pulse.risks.map((risk) => (
-                <div
-                  key={risk.id}
-                  className="flex flex-col justify-between gap-2 px-5 py-3.5 sm:flex-row sm:items-center"
-                >
-                  <div className="min-w-0">
-                    <div className="flex flex-wrap items-center gap-2 text-xs">
-                      <span
-                        className={
-                          risk.severity === 'critical'
-                            ? 'font-bold text-[#DC2626]'
-                            : 'font-bold text-[#D97706]'
-                        }
-                      >
-                        {risk.severity === 'critical' ? 'Критично' : 'Внимание'}
-                      </span>
-                      <span className="text-[#D4D4D4]">·</span>
-                      <span className="font-semibold text-[#0A0A0A]">{risk.title}</span>
-                    </div>
-                    <p className="mt-0.5 text-xs text-[#525252]">{risk.detail}</p>
-                  </div>
-                  {risk.projectId && (
-                    <button
-                      type="button"
-                      onClick={() => onSelectProject(risk.projectId!)}
-                      className="inline-flex items-center gap-1 self-start text-xs font-semibold text-[#0A0A0A] underline-offset-4 hover:underline sm:self-center whitespace-nowrap shrink-0"
-                    >
-                      К объекту
-                      <ArrowUpRight className="h-3.5 w-3.5" />
-                    </button>
-                  )}
-                </div>
-              ))}
-            </div>
-          </section>
-        )}
       </div>
     </div>
   );

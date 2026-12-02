@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Pencil, Plus, Trash2, Check, X } from 'lucide-react';
 import { createId } from '../data/demoData';
 import {
@@ -13,6 +13,8 @@ import { formatCurrency } from '../utils/calculations';
 interface TeamViewProps {
   team: TeamMember[];
   settings: StudioSettings;
+  highlightedMemberId?: string | null;
+  onClearHighlight?: () => void;
   onAddMember: (member: TeamMember) => void;
   onUpdateMember: (member: TeamMember) => void;
   onDeleteMember: (member: TeamMember) => void;
@@ -32,6 +34,8 @@ const COST_GROUPS: Array<Exclude<CostRoleGroup, 'Печать и логисти�
 export const TeamView: React.FC<TeamViewProps> = ({
   team,
   settings,
+  highlightedMemberId,
+  onClearHighlight,
   onAddMember,
   onUpdateMember,
   onDeleteMember,
@@ -50,6 +54,19 @@ export const TeamView: React.FC<TeamViewProps> = ({
   const [pieceworkUnit, setPieceworkUnit] = useState<'м²' | 'этап' | 'выезд'>('м²');
 
   const [fotLimitInput, setFotLimitInput] = useState(String(settings.defaultFotLimitPercent));
+
+  useEffect(() => {
+    if (!highlightedMemberId) return;
+    const timer = window.setTimeout(() => {
+      const target = document.querySelector<HTMLElement>(
+        `[data-team-member-id="${highlightedMemberId}"]`
+      );
+      if (target) {
+        target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+    }, 80);
+    return () => window.clearTimeout(timer);
+  }, [highlightedMemberId]);
 
   const totalMonthlySalary = team
     .filter((m) => m.paymentType === 'salary')
@@ -338,71 +355,176 @@ export const TeamView: React.FC<TeamViewProps> = ({
         </form>
       )}
 
-      {/* Team Directory Table */}
-      <div className="overflow-x-auto border border-[#0A0A0A] bg-white">
-        <table className="w-full border-collapse text-left">
-          <thead>
-            <tr className="border-b border-[#0A0A0A] bg-[#F4F4F4] text-[11px] font-medium text-[#525252]">
-              <th className="px-5 py-3.5">Код</th>
-              <th className="px-4 py-3.5">Должность / Роль</th>
-              <th className="px-4 py-3.5">Статья затрат</th>
-              <th className="px-4 py-3.5">Формат оплаты</th>
-              <th className="px-4 py-3.5 text-right">Оклад / Ставка</th>
-              <th className="px-5 py-3.5 text-right">Действия</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-[#D4D4D4]">
-            {team.length === 0 ? (
-              <tr>
-                <td colSpan={6} className="px-5 py-10 text-center text-xs text-[#525252]">
-                  Список должностей пуст. Добавьте первую позицию команды.
-                </td>
-              </tr>
-            ) : (
-              team.map((m) => (
-                <tr key={m.id} className="hover:bg-[#F4F4F4]">
-                  <td className="px-5 py-3.5 font-mono text-xs font-semibold text-[#0A0A0A]">
-                    {m.code}
-                  </td>
-                  <td className="px-4 py-3.5 text-sm font-medium text-[#0A0A0A]">
-                    {m.roleTitle}
-                  </td>
-                  <td className="px-4 py-3.5 text-xs text-[#525252]">{m.costGroup}</td>
-                  <td className="px-4 py-3.5 text-xs text-[#0A0A0A]">
-                    {m.paymentType === 'salary'
-                      ? `Оклад · деление по ${m.allocationBasis === 'area' ? 'м²' : 'часам'}`
-                      : `Сдельная · за ${m.pieceworkUnit}`}
-                  </td>
-                  <td className="px-4 py-3.5 text-right font-mono text-xs font-semibold tabular-nums text-[#0A0A0A]">
-                    {m.paymentType === 'salary'
-                      ? `${formatCurrency(m.monthlySalary)} / мес`
-                      : `${formatCurrency(m.pieceworkRate)} / ${m.pieceworkUnit}`}
-                  </td>
-                  <td className="px-5 py-3.5 text-right">
-                    <div className="flex items-center justify-end gap-1.5">
+      {/* Team Directory: Mobile Cards + Desktop Table */}
+      <div className="border border-[#0A0A0A] bg-white">
+        {/* Mobile Cards (< md) */}
+        <div className="divide-y divide-[#D4D4D4] md:hidden">
+          {team.length === 0 ? (
+            <div className="px-4 py-10 text-center text-xs text-[#525252]">
+              Список должностей пуст. Добавьте первую позицию команды.
+            </div>
+          ) : (
+            team.map((m) => {
+              const isHighlighted = highlightedMemberId === m.id;
+              return (
+                <div
+                  key={m.id}
+                  data-team-member-id={m.id}
+                  className={`p-4 transition-colors ${
+                    isHighlighted ? 'bg-[#F4F4F4] ring-2 ring-inset ring-[#0A0A0A]' : 'bg-white'
+                  }`}
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="border border-[#0A0A0A] bg-[#0A0A0A] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-white">
+                          {m.code}
+                        </span>
+                        <span className="text-[11px] text-[#525252]">{m.costGroup}</span>
+                        {isHighlighted && (
+                          <button
+                            type="button"
+                            onClick={() => onClearHighlight?.()}
+                            className="inline-flex items-center gap-1 border border-[#0A0A0A] bg-white px-1.5 py-0.5 text-[10px] font-semibold text-[#0A0A0A]"
+                          >
+                            Выбрана
+                            <X className="h-2.5 w-2.5" />
+                          </button>
+                        )}
+                      </div>
+                      <div className="mt-1.5 text-sm font-semibold text-[#0A0A0A] break-words">
+                        {m.roleTitle}
+                      </div>
+                      <div className="mt-0.5 text-xs text-[#525252]">
+                        {m.paymentType === 'salary'
+                          ? `Оклад · деление по ${m.allocationBasis === 'area' ? 'м²' : 'часам'}`
+                          : `Сдельная · за ${m.pieceworkUnit}`}
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-1.5 shrink-0">
                       <button
                         type="button"
                         onClick={() => startEdit(m)}
-                        className="flex h-8 w-8 items-center justify-center border border-[#D4D4D4] bg-white text-[#525252] hover:border-[#0A0A0A] hover:text-[#0A0A0A]"
+                        className="flex h-10 w-10 items-center justify-center border border-[#D4D4D4] bg-white text-[#525252] hover:border-[#0A0A0A] hover:text-[#0A0A0A]"
                         aria-label="Редактировать"
                       >
-                        <Pencil className="h-3.5 w-3.5" />
+                        <Pencil className="h-4 w-4" />
                       </button>
                       <button
                         type="button"
                         onClick={() => onDeleteMember(m)}
-                        className="flex h-8 w-8 items-center justify-center border border-[#D4D4D4] bg-white text-[#525252] hover:border-[#DC2626] hover:text-[#DC2626]"
+                        className="flex h-10 w-10 items-center justify-center border border-[#D4D4D4] bg-white text-[#525252] hover:border-[#DC2626] hover:text-[#DC2626]"
                         aria-label="Удалить"
                       >
-                        <Trash2 className="h-3.5 w-3.5" />
+                        <Trash2 className="h-4 w-4" />
                       </button>
                     </div>
+                  </div>
+
+                  <div className="mt-2.5 flex items-center justify-between border-t border-[#E5E5E5] pt-2 text-xs">
+                    <span className="text-[#525252]">Оклад / Ставка</span>
+                    <span className="font-mono font-semibold tabular-nums text-[#0A0A0A]">
+                      {m.paymentType === 'salary'
+                        ? `${formatCurrency(m.monthlySalary)} / мес`
+                        : `${formatCurrency(m.pieceworkRate)} / ${m.pieceworkUnit}`}
+                    </span>
+                  </div>
+                </div>
+              );
+            })
+          )}
+        </div>
+
+        {/* Desktop Table (>= md) */}
+        <div className="hidden overflow-x-auto md:block">
+          <table className="w-full border-collapse text-left">
+            <thead>
+              <tr className="border-b border-[#0A0A0A] bg-[#F4F4F4] text-[11px] font-medium text-[#525252]">
+                <th className="px-5 py-3.5">Код</th>
+                <th className="px-4 py-3.5">Должность / Роль</th>
+                <th className="px-4 py-3.5">Статья затрат</th>
+                <th className="px-4 py-3.5">Формат оплаты</th>
+                <th className="px-4 py-3.5 text-right">Оклад / Ставка</th>
+                <th className="px-5 py-3.5 text-right">Действия</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[#D4D4D4]">
+              {team.length === 0 ? (
+                <tr>
+                  <td colSpan={6} className="px-5 py-10 text-center text-xs text-[#525252]">
+                    Список должностей пуст. Добавьте первую позицию команды.
                   </td>
                 </tr>
-              ))
-            )}
-          </tbody>
-        </table>
+              ) : (
+                team.map((m) => {
+                  const isHighlighted = highlightedMemberId === m.id;
+                  return (
+                    <tr
+                      key={m.id}
+                      data-team-member-id={m.id}
+                      className={
+                        isHighlighted
+                          ? 'bg-[#F4F4F4] ring-2 ring-inset ring-[#0A0A0A]'
+                          : 'hover:bg-[#F4F4F4]'
+                      }
+                    >
+                      <td className="px-5 py-3.5 font-mono text-xs font-semibold text-[#0A0A0A]">
+                        {m.code}
+                      </td>
+                      <td className="px-4 py-3.5 text-sm font-medium text-[#0A0A0A]">
+                        <div className="flex items-center gap-2">
+                          <span>{m.roleTitle}</span>
+                          {isHighlighted && (
+                            <button
+                              type="button"
+                              onClick={() => onClearHighlight?.()}
+                              className="inline-flex items-center gap-1 border border-[#0A0A0A] bg-white px-1.5 py-0.5 text-[10px] font-semibold text-[#0A0A0A]"
+                            >
+                              Выбрана
+                              <X className="h-2.5 w-2.5" />
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                      <td className="px-4 py-3.5 text-xs text-[#525252]">{m.costGroup}</td>
+                      <td className="px-4 py-3.5 text-xs text-[#0A0A0A]">
+                        {m.paymentType === 'salary'
+                          ? `Оклад · деление по ${m.allocationBasis === 'area' ? 'м²' : 'часам'}`
+                          : `Сдельная · за ${m.pieceworkUnit}`}
+                      </td>
+                      <td className="px-4 py-3.5 text-right font-mono text-xs font-semibold tabular-nums text-[#0A0A0A]">
+                        {m.paymentType === 'salary'
+                          ? `${formatCurrency(m.monthlySalary)} / мес`
+                          : `${formatCurrency(m.pieceworkRate)} / ${m.pieceworkUnit}`}
+                      </td>
+                      <td className="px-5 py-3.5 text-right">
+                        <div className="flex items-center justify-end gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => startEdit(m)}
+                            className="flex h-8 w-8 items-center justify-center border border-[#D4D4D4] bg-white text-[#525252] hover:border-[#0A0A0A] hover:text-[#0A0A0A]"
+                            aria-label="Редактировать"
+                          >
+                            <Pencil className="h-3.5 w-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => onDeleteMember(m)}
+                            className="flex h-8 w-8 items-center justify-center border border-[#D4D4D4] bg-white text-[#525252] hover:border-[#DC2626] hover:text-[#DC2626]"
+                            aria-label="Удалить"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
+        </div>
       </div>
     </div>
   );

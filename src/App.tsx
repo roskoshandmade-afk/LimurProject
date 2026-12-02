@@ -119,6 +119,7 @@ export default function App() {
     urlClientState.projectId
   );
   const [selectedProposalId, setSelectedProposalId] = useState<string | null>(null);
+  const [highlightedMemberId, setHighlightedMemberId] = useState<string | null>(null);
 
   // Offline-First synchronization refs & mutex
   const mountedRef = useRef(true);
@@ -1344,6 +1345,9 @@ export default function App() {
           if (tab !== 'projects') {
             setSelectedProjectId(null);
           }
+          if (tab !== 'team') {
+            setHighlightedMemberId(null);
+          }
         }}
         onOpenNewProject={() => {
           setEditingProject(null);
@@ -1429,6 +1433,11 @@ export default function App() {
             <StudioPulseView
               data={data}
               onSelectProject={(id) => setSelectedProjectId(id)}
+              onSelectTeamMember={(memberId) => {
+                setHighlightedMemberId(memberId);
+                setActiveTab('team');
+                setSelectedProjectId(null);
+              }}
               onOpenNewProject={() => {
                 setEditingProject(null);
                 setProjectModalOpen(true);
@@ -1464,6 +1473,8 @@ export default function App() {
             <TeamView
               team={data.team}
               settings={data.settings}
+              highlightedMemberId={highlightedMemberId}
+              onClearHighlight={() => setHighlightedMemberId(null)}
               onAddMember={handleAddMember}
               onUpdateMember={handleUpdateMember}
               onDeleteMember={requestDeleteMember}

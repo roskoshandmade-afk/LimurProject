@@ -2,6 +2,8 @@ import React, { useMemo, useState } from 'react';
 import {
   ArrowRight,
   Check,
+  ChevronDown,
+  ChevronUp,
   Download,
   ExternalLink,
   FileText,
@@ -260,6 +262,7 @@ export const ProposalBuilderView: React.FC<ProposalBuilderViewProps> = ({
   const [mobilePane, setMobilePane] = useState<'editor' | 'preview'>('editor');
   const [newDeliverableText, setNewDeliverableText] = useState('');
   const [downloadingPdf, setDownloadingPdf] = useState(false);
+  const [isBudgetSectionOpen, setIsBudgetSectionOpen] = useState(true);
 
   const activeProposal = useMemo(() => {
     if (!proposals.length) return null;
@@ -992,71 +995,87 @@ export const ProposalBuilderView: React.FC<ProposalBuilderViewProps> = ({
             </div>
           </div>
 
-          {/* 3. Measurement Advance & Payment Schedule */}
+          {/* 3. Measurement Advance & Payment Schedule (Collapsible Бюджет КП) */}
           <div className="border border-[#E5E7EB] bg-white p-5">
-            <div className="border-b border-[#E5E7EB] pb-3">
+            <div className="flex items-center justify-between border-b border-[#E5E7EB] pb-3">
               <h2 className="text-sm font-semibold text-[#0A0A0A]">
-                03. Аванс за замеры и график этапов
+                03. Бюджет КП и график этапов
               </h2>
-            </div>
-
-            <div className="mt-4 border border-[#E5E7EB] bg-[#F8F9FA] p-3.5">
-              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                <label className="flex cursor-pointer items-center gap-2.5">
-                  <input
-                    type="checkbox"
-                    checked={activeProposal.hasMeasurementAdvance}
-                    onChange={(e) =>
-                      handlePatch({ hasMeasurementAdvance: e.target.checked })
-                    }
-                    className="h-4 w-4 accent-[#0A0A0A]"
-                  />
-                  <span className="text-xs font-semibold text-[#0A0A0A]">
-                    Учесть аванс за замеры (10 000 ₽)
-                  </span>
-                </label>
-
-                {activeProposal.hasMeasurementAdvance && (
-                  <div className="flex items-center gap-1.5">
-                    <input
-                      type="number"
-                      min={0}
-                      step={1000}
-                      value={activeProposal.measurementAdvanceAmount}
-                      onChange={(e) =>
-                        handlePatch({
-                          measurementAdvanceAmount: Math.max(0, parseFloat(e.target.value) || 0),
-                        })
-                      }
-                      className="h-9 w-28 border border-[#111827] bg-white px-2.5 text-right font-mono text-xs font-semibold tabular-nums text-[#0A0A0A] focus:outline-none"
-                    />
-                    <span className="text-xs text-[#525252]">₽</span>
-                  </div>
+              <button
+                type="button"
+                onClick={() => setIsBudgetSectionOpen((v) => !v)}
+                className="flex items-center gap-1.5 text-xs font-semibold text-[#525252] hover:text-[#0A0A0A]"
+              >
+                <span>{isBudgetSectionOpen ? 'Свернуть' : 'Развернуть'}</span>
+                {isBudgetSectionOpen ? (
+                  <ChevronUp className="h-4 w-4" />
+                ) : (
+                  <ChevronDown className="h-4 w-4" />
                 )}
-              </div>
+              </button>
             </div>
 
-            <div className="mt-3 divide-y divide-[#E5E7EB] border border-[#E5E7EB] text-xs">
-              {calc.rows.map((row) => (
-                <div key={row.key} className="flex items-center justify-between gap-3 px-3 py-2">
-                  <div className="min-w-0">
-                    <div className="truncate font-medium text-[#0A0A0A]">{row.label}</div>
-                    <div className="font-mono text-[11px] text-[#525252]">
-                      {row.percentLabel} · {row.workingDays}
-                    </div>
-                  </div>
-                  <div className="shrink-0 font-mono font-semibold tabular-nums text-[#0A0A0A]">
-                    {formatCurrency(row.amount)}
+            {isBudgetSectionOpen && (
+              <div className="mt-4 space-y-3">
+                <div className="border border-[#E5E7EB] bg-[#F8F9FA] p-3.5">
+                  <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                    <label className="flex cursor-pointer items-center gap-2.5">
+                      <input
+                        type="checkbox"
+                        checked={activeProposal.hasMeasurementAdvance}
+                        onChange={(e) =>
+                          handlePatch({ hasMeasurementAdvance: e.target.checked })
+                        }
+                        className="h-4 w-4 accent-[#0A0A0A]"
+                      />
+                      <span className="text-xs font-semibold text-[#0A0A0A]">
+                        Учесть аванс за замеры (10 000 ₽)
+                      </span>
+                    </label>
+
+                    {activeProposal.hasMeasurementAdvance && (
+                      <div className="flex items-center gap-1.5">
+                        <input
+                          type="number"
+                          min={0}
+                          step={1000}
+                          value={activeProposal.measurementAdvanceAmount}
+                          onChange={(e) =>
+                            handlePatch({
+                              measurementAdvanceAmount: Math.max(0, parseFloat(e.target.value) || 0),
+                            })
+                          }
+                          className="h-9 w-28 border border-[#111827] bg-white px-2.5 text-right font-mono text-xs font-semibold tabular-nums text-[#0A0A0A] focus:outline-none"
+                        />
+                        <span className="text-xs text-[#525252]">₽</span>
+                      </div>
+                    )}
                   </div>
                 </div>
-              ))}
-              <div className="flex items-center justify-between bg-[#F8F9FA] px-3 py-2 font-semibold">
-                <span>Итого по графику</span>
-                <span className="font-mono tabular-nums text-[#0A0A0A]">
-                  {formatCurrency(calc.finalTotal)}
-                </span>
+
+                <div className="divide-y divide-[#E5E7EB] border border-[#E5E7EB] text-xs">
+                  {calc.rows.map((row) => (
+                    <div key={row.key} className="flex items-center justify-between gap-3 px-3 py-2">
+                      <div className="min-w-0">
+                        <div className="truncate font-medium text-[#0A0A0A]">{row.label}</div>
+                        <div className="font-mono text-[11px] text-[#525252]">
+                          {row.percentLabel} · {row.workingDays}
+                        </div>
+                      </div>
+                      <div className="shrink-0 font-mono font-semibold tabular-nums text-[#0A0A0A]">
+                        {formatCurrency(row.amount)}
+                      </div>
+                    </div>
+                  ))}
+                  <div className="flex items-center justify-between bg-[#F8F9FA] px-3 py-2 font-semibold">
+                    <span>Итого по графику</span>
+                    <span className="font-mono tabular-nums text-[#0A0A0A]">
+                      {formatCurrency(calc.finalTotal)}
+                    </span>
+                  </div>
+                </div>
               </div>
-            </div>
+            )}
           </div>
         </div>
 

@@ -130,8 +130,86 @@ export const ProjectAnalytics: React.FC<ProjectAnalyticsProps> = ({
     setEditingPlans(false);
   };
 
+  const maxDiscountWithoutLoss = Math.max(0, finance.contractTotal - finance.totalCosts);
+  const maxDiscountSafeMargin = Math.max(0, finance.contractTotal - finance.totalCosts - (finance.contractTotal * 0.20));
+  const isDrawdownRisk = finance.projectedMarginPercent < 20 || finance.isNegativeMargin || finance.isOverFotLimit;
+
   return (
     <section aria-label="Экономика объекта и диаграммы" className="space-y-6">
+      {/* Plan vs Fact & Discount Limit Without Losing Profit Block */}
+      <div className="border-2 border-[#0A0A0A] bg-white p-6">
+        <div className="flex flex-col justify-between gap-4 border-b border-[#0A0A0A] pb-4 sm:flex-row sm:items-center">
+          <div>
+            <div className="text-[11px] text-[#525252]">Финансовый контроль и ценообразование</div>
+            <h2 className="text-base font-bold tracking-tight text-[#0A0A0A]">
+              План-факт проекта и лимит скидки без потери выгоды
+            </h2>
+          </div>
+          <div className="flex items-center gap-2">
+            <span
+              className={`inline-flex items-center gap-1.5 border px-3 py-1 text-xs font-bold ${
+                isDrawdownRisk
+                  ? 'border-[#DC2626] bg-[#FEF2F2] text-[#DC2626]'
+                  : 'border-[#15803D] bg-[#F0FDF4] text-[#15803D]'
+              }`}
+            >
+              {isDrawdownRisk ? '⚠️ Риск просадки маржи' : '✅ Рентабельность в норме'}
+            </span>
+          </div>
+        </div>
+
+        <div className="mt-5 grid grid-cols-1 gap-6 lg:grid-cols-2">
+          {/* Plan vs Fact Comparison */}
+          <div className="border border-[#D4D4D4] bg-[#F8F9FA] p-4 space-y-3">
+            <div className="text-xs font-bold text-[#0A0A0A]">План vs Факт по объекту</div>
+            <div className="space-y-2 text-xs font-mono tabular-nums">
+              <div className="flex items-center justify-between bg-white px-3 py-2 border border-[#E5E7EB]">
+                <span className="text-[#525252]">Доход (Договор КП / Оплачено)</span>
+                <span className="font-semibold text-[#0A0A0A]">
+                  План: {formatCurrency(finance.contractTotal)} / Факт: {formatCurrency(finance.paidTotal)}
+                </span>
+              </div>
+              <div className="flex items-center justify-between bg-white px-3 py-2 border border-[#E5E7EB]">
+                <span className="text-[#525252]">Затраты (Бюджет / Факт затрат)</span>
+                <span className={`font-semibold ${finance.isOverFotLimit ? 'text-[#DC2626]' : 'text-[#0A0A0A]'}`}>
+                  Факт затрат: {formatCurrency(finance.totalCosts)} (ФОТ {finance.fotPercentOfContract.toFixed(0)}%)
+                </span>
+              </div>
+              <div className="flex items-center justify-between bg-white px-3 py-2 border border-[#E5E7EB]">
+                <span className="text-[#525252]">Маржа проекта (Прогноз)</span>
+                <span className={`font-semibold ${finance.isNegativeMargin ? 'text-[#DC2626]' : 'text-[#15803D]'}`}>
+                  {formatCurrency(finance.projectedMarginAmount)} ({finance.projectedMarginPercent.toFixed(1)}%)
+                </span>
+              </div>
+            </div>
+          </div>
+
+          {/* Discount Limit Calculation */}
+          <div className="border border-[#D4D4D4] bg-white p-4 space-y-3">
+            <div className="text-xs font-bold text-[#0A0A0A]">Расчёт лимита скидки (Защита от убытка)</div>
+            <div className="space-y-2 text-xs">
+              <div className="flex items-center justify-between bg-[#F8F9FA] px-3 py-2 border border-[#E5E7EB]">
+                <span className="text-[#525252]">Макс. скидка до безубыточности (маржа 0%):</span>
+                <span className="font-mono font-bold tabular-nums text-[#0A0A0A]">
+                  {formatCurrency(maxDiscountWithoutLoss)}
+                </span>
+              </div>
+              <div className="flex items-center justify-between bg-[#F8F9FA] px-3 py-2 border border-[#E5E7EB]">
+                <span className="text-[#525252]">Скидка при сохранении цели 20% маржи:</span>
+                <span className="font-mono font-bold tabular-nums text-[#15803D]">
+                  {formatCurrency(maxDiscountSafeMargin)}
+                </span>
+              </div>
+              <p className={`text-[11px] leading-relaxed ${isDrawdownRisk ? 'text-[#DC2626] font-semibold' : 'text-[#525252]'}`}>
+                {isDrawdownRisk
+                  ? '⚠️ Внимание: высокий риск просадки! Фактические затраты или текущий ФОТ оставляют минимальный запас. Любая дополнительная скидка приведёт к кассовому разрыву или нарушению рентабельности.'
+                  : '💡 Подсказка: текущие затраты покрыты с запасом. Скидка в пределах рассчитанного лимита безопасна для маржинальности студии.'}
+              </p>
+            </div>
+          </div>
+        </div>
+      </div>
+
       {/* Two Premium Architectural Charts */}
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-12">
         {/* Chart 1: Donut Chart of Project Budget Distribution (Profit + Role Costs) */}
