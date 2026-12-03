@@ -154,42 +154,22 @@ export function calculateProposalSchedule(proposal: CommercialProposal): {
 
   const deductForStage1 = measurementMode === 'deduct_stage1' ? effectiveAdvance : 0;
 
+  let rawStage1 = 0;
+  let rawStage2 = 0;
+  let rawStage3 = 0;
+
   if (is2Stages) {
     const defaultRaw1 = Math.round(finalTotal * 0.5);
     const hasCustom1 = typeof customMap.stage1 === 'number' && Number.isFinite(customMap.stage1);
     const hasCustom2 = typeof customMap.stage2 === 'number' && Number.isFinite(customMap.stage2);
 
-    const stage1 = hasCustom1
+    rawStage1 = hasCustom1
       ? Math.max(0, Math.round(customMap.stage1))
       : Math.max(0, defaultRaw1 - deductForStage1);
 
-    const stage2 = hasCustom2
+    rawStage2 = hasCustom2
       ? Math.max(0, Math.round(customMap.stage2))
-      : Math.max(0, finalTotal - deductForStage1 - stage1);
-
-    const defaultLabel1 =
-      deductForStage1 > 0
-        ? 'Этап I: аванс 50% (15 дней), концепция, планировка, обмерный план, расстановка мебели, сантехника, выезд по салонам и 3D (за вычетом замеров)'
-        : 'Этап I: аванс 50% (15 дней), концепция, планировка, обмерный план, расстановка мебели, сантехника, выезд по салонам и 3D';
-    const defaultLabel2 =
-      'Этап II: аванс 50% (15 дней), вся рабочая документация, 3D-визуализации всех помещений, схема привязки освещения, утверждение и альбом в 2 экз.';
-
-    rows.push(
-      {
-        key: 'stage1',
-        label: customLabels.stage1 !== undefined ? customLabels.stage1 : defaultLabel1,
-        percentLabel: '50%',
-        workingDays: customWorkingDays.stage1 || '15 р.д.',
-        amount: stage1,
-      },
-      {
-        key: 'stage2',
-        label: customLabels.stage2 !== undefined ? customLabels.stage2 : defaultLabel2,
-        percentLabel: '50%',
-        workingDays: customWorkingDays.stage2 || '15 р.д.',
-        amount: stage2,
-      }
-    );
+      : Math.max(0, finalTotal - deductForStage1 - rawStage1);
   } else {
     // 3 stages
     const defaultRaw1 = Math.round(finalTotal * 0.3);
@@ -199,48 +179,96 @@ export function calculateProposalSchedule(proposal: CommercialProposal): {
     const hasCustom2 = typeof customMap.stage2 === 'number' && Number.isFinite(customMap.stage2);
     const hasCustom3 = typeof customMap.stage3 === 'number' && Number.isFinite(customMap.stage3);
 
-    const stage1 = hasCustom1
+    rawStage1 = hasCustom1
       ? Math.max(0, Math.round(customMap.stage1))
       : Math.max(0, defaultRaw1 - deductForStage1);
 
-    const stage2 = hasCustom2
+    rawStage2 = hasCustom2
       ? Math.max(0, Math.round(customMap.stage2))
       : Math.max(0, defaultRaw2);
 
-    const stage3 = hasCustom3
+    rawStage3 = hasCustom3
       ? Math.max(0, Math.round(customMap.stage3))
-      : Math.max(0, finalTotal - deductForStage1 - stage1 - stage2);
+      : Math.max(0, finalTotal - deductForStage1 - rawStage1 - rawStage2);
+  }
 
+  // Calculate percentage shares dynamically from finalTotal (with division by zero protection and 100% sum adjustment)
+  let pct1 = 0;
+  let pct2 = 0;
+  let pct3 = 0;
+
+  if (finalTotal > 0) {
+    if (is2Stages) {
+      pct1 = Math.round((rawStage1 / finalTotal) * 100);
+      pct2 = Math.max(0, 100 - pct1);
+    } else {
+      pct1 = Math.round((rawStage1 / finalTotal) * 100);
+      pct2 = Math.round((rawStage2 / finalTotal) * 100);
+      pct3 = Math.max(0, 100 - pct1 - pct2);
+    }
+  }
+
+  const formatStageLabel = (stageKey: string, defaultText: string, calculatedPct: number) => {
+    const userLabel = customLabels[stageKey];
+    const rawText = userLabel !== undefined ? userLabel : defaultText;
+    return rawText.replace(/аванс\s+\d+%/gi, `аванс ${calculatedPct}%`);
+  };
+
+  if (is2Stages) {
     const defaultLabel1 =
       deductForStage1 > 0
-        ? 'Этап I: аванс 30% (~10 дней) - 10 000 ₽ (концепция, планировка, мебель, сантехника, выезд по салонам, 3D санузлов и кухни)'
-        : 'Этап I: аванс 30% (~10 дней), концепция, планировка, мебель, сантехника, выезд по салонам, 3D санузлов и кухни';
+        ? `Этап I: аванс ${pct1}% (15 дней), концепция, планировка, обмерный план, расстановка мебели, сантехника, выезд по салонам и 3D (за вычетом замеров)`
+        : `Этап I: аванс ${pct1}% (15 дней), концепция, планировка, обмерный план, расстановка мебели, сантехника, выезд по салонам и 3D`;
     const defaultLabel2 =
-      'Этап II: аванс 50% (~10 дней), отрисовка всех помещений в 3D, правки и утверждение 3D, контрольный выезд в салоны';
-    const defaultLabel3 =
-      'Этап III: аванс 20% остаток (~10 дней), комплект дизайн-проекта в полном объеме, ведомость оборудования, печать альбома в 2 экз.';
+      `Этап II: аванс ${pct2}% (15 дней), вся рабочая документация, 3D-визуализации всех помещений, схема привязки освещения, утверждение и альбом в 2 экз.`;
 
     rows.push(
       {
         key: 'stage1',
-        label: customLabels.stage1 !== undefined ? customLabels.stage1 : defaultLabel1,
-        percentLabel: '30%',
-        workingDays: customWorkingDays.stage1 || '10 р.д.',
-        amount: stage1,
+        label: formatStageLabel('stage1', defaultLabel1, pct1),
+        percentLabel: `${pct1}%`,
+        workingDays: customWorkingDays.stage1 || '15 р.д.',
+        amount: rawStage1,
       },
       {
         key: 'stage2',
-        label: customLabels.stage2 !== undefined ? customLabels.stage2 : defaultLabel2,
-        percentLabel: '50%',
+        label: formatStageLabel('stage2', defaultLabel2, pct2),
+        percentLabel: `${pct2}%`,
+        workingDays: customWorkingDays.stage2 || '15 р.д.',
+        amount: rawStage2,
+      }
+    );
+  } else {
+    const defaultLabel1 =
+      deductForStage1 > 0
+        ? `Этап I: аванс ${pct1}% (~10 дней) - 10 000 ₽ (концепция, планировка, мебель, сантехника, выезд по салонам, 3D санузлов и кухни)`
+        : `Этап I: аванс ${pct1}% (~10 дней), концепция, планировка, мебель, сантехника, выезд по салонам, 3D санузлов и кухни`;
+    const defaultLabel2 =
+      `Этап II: аванс ${pct2}% (~10 дней), отрисовка всех помещений в 3D, правки и утверждение 3D, контрольный выезд в салоны`;
+    const defaultLabel3 =
+      `Этап III: аванс ${pct3}% остаток (~10 дней), комплект дизайн-проекта в полном объеме, ведомость оборудования, печать альбома в 2 экз.`;
+
+    rows.push(
+      {
+        key: 'stage1',
+        label: formatStageLabel('stage1', defaultLabel1, pct1),
+        percentLabel: `${pct1}%`,
+        workingDays: customWorkingDays.stage1 || '10 р.д.',
+        amount: rawStage1,
+      },
+      {
+        key: 'stage2',
+        label: formatStageLabel('stage2', defaultLabel2, pct2),
+        percentLabel: `${pct2}%`,
         workingDays: customWorkingDays.stage2 || '10 р.д.',
-        amount: stage2,
+        amount: rawStage2,
       },
       {
         key: 'stage3',
-        label: customLabels.stage3 !== undefined ? customLabels.stage3 : defaultLabel3,
-        percentLabel: '20%',
+        label: formatStageLabel('stage3', defaultLabel3, pct3),
+        percentLabel: `${pct3}%`,
         workingDays: customWorkingDays.stage3 || '10 р.д.',
-        amount: stage3,
+        amount: rawStage3,
       }
     );
   }
@@ -278,7 +306,7 @@ export const ProposalBuilderView: React.FC<ProposalBuilderViewProps> = ({
 }) => {
   const [mobilePane, setMobilePane] = useState<'editor' | 'preview'>('editor');
   const [newDeliverableText, setNewDeliverableText] = useState('');
-  const [downloadingPdf, setDownloadingPdf] = useState(false);
+  const [downloadingPdfFormat, setDownloadingPdfFormat] = useState<'a4' | 'mobile' | null>(null);
   const [isBudgetSectionOpen, setIsBudgetSectionOpen] = useState(true);
   const [showForecastSettings, setShowForecastSettings] = useState(false);
   const [forecastByProposalId, setForecastByProposalId] = useState<
@@ -479,9 +507,9 @@ export const ProposalBuilderView: React.FC<ProposalBuilderViewProps> = ({
     });
   };
 
-  const handleDownloadPdf = async () => {
-    if (!activeProposal || !calc || downloadingPdf) return;
-    setDownloadingPdf(true);
+  const handleDownloadPdf = async (format: 'a4' | 'mobile') => {
+    if (!activeProposal || !calc || downloadingPdfFormat) return;
+    setDownloadingPdfFormat(format);
     try {
       const activeTemplate =
         STUDIO_KP_TEMPLATES[activeProposal.templateChoice || 'template_3_stages'] ||
@@ -490,8 +518,9 @@ export const ProposalBuilderView: React.FC<ProposalBuilderViewProps> = ({
         proposal: activeProposal,
         packageTitle: activeTemplate.title,
         calc,
+        format,
       });
-      onNotify?.('PDF-файл КП скачан');
+      onNotify?.(format === 'mobile' ? 'PDF для телефона скачан' : 'PDF А4 для печати скачан');
     } catch (err) {
       onNotify?.(
         err instanceof Error
@@ -500,7 +529,7 @@ export const ProposalBuilderView: React.FC<ProposalBuilderViewProps> = ({
         'error'
       );
     } finally {
-      setDownloadingPdf(false);
+      setDownloadingPdfFormat(null);
     }
   };
 
@@ -578,16 +607,30 @@ export const ProposalBuilderView: React.FC<ProposalBuilderViewProps> = ({
 
             <button
               type="button"
-              onClick={handleDownloadPdf}
-              disabled={downloadingPdf || areaInvalid}
+              onClick={() => handleDownloadPdf('mobile')}
+              disabled={downloadingPdfFormat !== null || areaInvalid}
               className="flex h-9 items-center gap-1.5 border border-[#111827] bg-[#111827] px-3.5 text-xs font-semibold text-white transition-colors hover:bg-[#262626] disabled:opacity-50 whitespace-nowrap shrink-0"
             >
-              {downloadingPdf ? (
+              {downloadingPdfFormat === 'mobile' ? (
                 <Loader2 className="h-3.5 w-3.5 animate-spin" />
               ) : (
                 <Download className="h-3.5 w-3.5" />
               )}
-              {downloadingPdf ? 'Генерация PDF...' : 'Скачать PDF'}
+              {downloadingPdfFormat === 'mobile' ? 'Генерация...' : 'Скачать PDF (для телефона)'}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => handleDownloadPdf('a4')}
+              disabled={downloadingPdfFormat !== null || areaInvalid}
+              className="flex h-9 items-center gap-1.5 border border-[#111827] bg-white px-3.5 text-xs font-semibold text-[#0A0A0A] transition-colors hover:bg-[#0A0A0A] hover:text-white disabled:opacity-50 whitespace-nowrap shrink-0"
+            >
+              {downloadingPdfFormat === 'a4' ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Download className="h-3.5 w-3.5" />
+              )}
+              {downloadingPdfFormat === 'a4' ? 'Генерация...' : 'PDF А4 (для печати)'}
             </button>
 
             <button
@@ -1879,9 +1922,20 @@ export const ProposalBuilderView: React.FC<ProposalBuilderViewProps> = ({
                   </div>
                 ))}
 
+                {calc.discountAmount > 0 && (
+                  <div className="kp-print-avoid-break flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between border border-[#15803D] bg-[#F0FDF4] p-3.5 text-[#15803D]">
+                    <div className="text-xs font-bold">
+                      СКИДКА ДЛЯ КЛИЕНТА: −{formatCurrency(calc.discountAmount)} (−{calc.discountPercent}%)
+                    </div>
+                    <div className="font-mono text-xs font-semibold tabular-nums">
+                      До скидки: {formatCurrency(calc.baseTotal)} → Итог: {formatCurrency(calc.finalTotal)}
+                    </div>
+                  </div>
+                )}
+
                 <div className="kp-print-avoid-break flex items-center justify-between border-t-2 border-[#111827] bg-[#111827] p-3.5 text-white">
                   <div className="text-xs font-bold tracking-[0.04em]">
-                    ИТОГО ПО ДОГОВОРУ
+                    {calc.discountAmount > 0 ? 'ИТОГО СО СКИДКОЙ' : 'ИТОГО ПО ДОГОВОРУ'}
                     <span className="hidden sm:inline font-normal opacity-80">
                       {' '}
                       ({calc.safeArea} м² × {formatCurrency(activeProposal.ratePerSqm)}/м²)
