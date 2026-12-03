@@ -13,6 +13,7 @@ import {
   ProjectCostLine,
   ProjectCostRole,
   ProjectStatus,
+  StageDurationConfig,
   StudioExpense,
   StudioExpenseCategory,
   TeamMember,
@@ -310,6 +311,49 @@ function sanitizeProposal(raw: unknown, idx: number): CommercialProposal | null 
     CommercialProposal['options']
   >;
 
+  const rawCustomDurations =
+    r.customStageDurations && typeof r.customStageDurations === 'object'
+      ? r.customStageDurations
+      : undefined;
+  let sanitizedStageDurations: Record<string, StageDurationConfig> | undefined;
+  if (rawCustomDurations) {
+    const nextDurations: Record<string, StageDurationConfig> = {};
+    for (const [key, cfg] of Object.entries(rawCustomDurations)) {
+      if (!cfg || typeof cfg !== 'object') continue;
+      const c = cfg as Partial<StageDurationConfig>;
+      const unit =
+        c.unit === 'days' || c.unit === 'weeks' || c.unit === 'working_days' ? c.unit : 'days';
+      const val = Math.max(0, Math.min(999, Math.round(safeNum(c.value, 0))));
+      nextDurations[key] = {
+        value: val,
+        unit,
+        ...(typeof c.customText === 'string' && c.customText.trim()
+          ? { customText: c.customText }
+          : {}),
+      };
+    }
+    if (Object.keys(nextDurations).length > 0) {
+      sanitizedStageDurations = nextDurations;
+    }
+  }
+
+  const rawCustomWorkingDays =
+    r.customStageWorkingDays && typeof r.customStageWorkingDays === 'object'
+      ? r.customStageWorkingDays
+      : undefined;
+  let sanitizedWorkingDays: Record<string, string> | undefined;
+  if (rawCustomWorkingDays) {
+    const nextWd: Record<string, string> = {};
+    for (const [key, val] of Object.entries(rawCustomWorkingDays)) {
+      if (typeof val === 'string') {
+        nextWd[key] = val;
+      }
+    }
+    if (Object.keys(nextWd).length > 0) {
+      sanitizedWorkingDays = nextWd;
+    }
+  }
+
   return {
     ...r,
     id: safeStr(r.id).trim() || `kp_safe_${idx}`,
@@ -327,6 +371,12 @@ function sanitizeProposal(raw: unknown, idx: number): CommercialProposal | null 
     finalContractTotal: Math.max(0, safeNum(r.finalContractTotal, 0)),
     hasMeasurementAdvance: Boolean(r.hasMeasurementAdvance),
     measurementAdvanceAmount: Math.max(0, safeNum(r.measurementAdvanceAmount, 10000)),
+    measurementMode:
+      r.measurementMode === 'deduct_stage1' ||
+      r.measurementMode === 'already_paid' ||
+      r.measurementMode === 'remove'
+        ? r.measurementMode
+        : undefined,
     templateChoice,
     customDeliverables: Array.isArray(r.customDeliverables)
       ? r.customDeliverables.map((item) => safeStr(item))
@@ -343,6 +393,17 @@ function sanitizeProposal(raw: unknown, idx: number): CommercialProposal | null 
         : templateChoice === 'template_2_stages'
         ? def.bonusNotes
         : undefined,
+    customStageWorkingDays: sanitizedWorkingDays,
+    customStageDurations: sanitizedStageDurations,
+    customMeasurementWorkingDays:
+      typeof r.customMeasurementWorkingDays === 'string'
+        ? r.customMeasurementWorkingDays
+        : undefined,
+    customProjectDuration:
+      typeof r.customProjectDuration === 'string' ? r.customProjectDuration : undefined,
+    isProjectDurationManual:
+      typeof r.isProjectDurationManual === 'boolean' ? r.isProjectDurationManual : undefined,
+    showSignatureBlock: Boolean(r.showSignatureBlock),
     options: {
       supervision: Boolean(rawOpts.supervision),
       sourcing: Boolean(rawOpts.sourcing),

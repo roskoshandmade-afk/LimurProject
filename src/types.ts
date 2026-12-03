@@ -22,6 +22,14 @@ export type PaymentSchemeTemplate = '3-stage-30-50-20' | '2-stage-50-50' | 'cust
 
 export type MeasurementAdvanceMode = 'deduct_stage1' | 'already_paid' | 'remove';
 
+export type StageDurationUnit = 'days' | 'weeks' | 'working_days';
+
+export interface StageDurationConfig {
+  value: number;
+  unit: StageDurationUnit;
+  customText?: string;
+}
+
 export interface CommercialProposal {
   id: string;
   number: string; // Автонумерация, например КП-2026/001
@@ -47,6 +55,10 @@ export interface CommercialProposal {
   customStageAmounts?: Record<string, number>;
   customStageLabels?: Record<string, string>;
   customStageWorkingDays?: Record<string, string>;
+  customStageDurations?: Record<string, StageDurationConfig>;
+  customMeasurementWorkingDays?: string;
+  customProjectDuration?: string;
+  isProjectDurationManual?: boolean;
   options: {
     supervision: boolean;
     sourcing: boolean;
