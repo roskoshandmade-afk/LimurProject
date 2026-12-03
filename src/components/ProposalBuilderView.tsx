@@ -94,6 +94,7 @@ export interface CalculatedPaymentRow {
   workingDays: string;
   amount: number;
   isAdvance?: boolean;
+  isAlreadyPaid?: boolean;
 }
 
 export function calculateProposalSchedule(proposal: CommercialProposal): {
@@ -105,6 +106,8 @@ export function calculateProposalSchedule(proposal: CommercialProposal): {
   effectiveAdvance: number;
   advanceExceedsStage1: boolean;
   totalWorkingDays: number;
+  scheduleSum: number;
+  scheduleDelta: number;
   rows: CalculatedPaymentRow[];
 } {
   const safeArea = Math.max(1, Number(proposal.areaSqm) || 0);
@@ -115,9 +118,8 @@ export function calculateProposalSchedule(proposal: CommercialProposal): {
   const discountPercent =
     baseTotal > 0 && discountAmount > 0 ? Math.round((discountAmount / baseTotal) * 1000) / 10 : 0;
 
-  const rawAdvance = proposal.hasMeasurementAdvance
-    ? Math.max(0, Math.round(Number(proposal.measurementAdvanceAmount) || 0))
-    : 0;
+  const measurementMode = proposal.measurementMode || (proposal.hasMeasurementAdvance ? 'deduct_stage1' : 'remove');
+  const rawAdvance = Math.max(0, Math.round(Number(proposal.measurementAdvanceAmount) || 0));
   const effectiveAdvance = Math.min(finalTotal, rawAdvance);
 
   const is2Stages = proposal.templateChoice === 'template_2_stages';
@@ -125,11 +127,24 @@ export function calculateProposalSchedule(proposal: CommercialProposal): {
 
   const rows: CalculatedPaymentRow[] = [];
   let advanceExceedsStage1 = false;
+  const customMap = proposal.customStageAmounts || {};
+  const customLabels = proposal.customStageLabels || {};
+  const customWorkingDays = proposal.customStageWorkingDays || {};
 
-  if (proposal.hasMeasurementAdvance && effectiveAdvance > 0) {
+  if (measurementMode === 'already_paid' && effectiveAdvance > 0) {
     rows.push({
       key: 'advance',
-      label: 'Выезд для замеров и составления КП (в дальнейшем эта сумма входит в часть аванса)',
+      label: 'Выезд для замеров и составления КП (уже оплачено)',
+      percentLabel: 'Замеры',
+      workingDays: '1–3 р.д.',
+      amount: effectiveAdvance,
+      isAdvance: true,
+      isAlreadyPaid: true,
+    } as any);
+  } else if (measurementMode === 'deduct_stage1' && effectiveAdvance > 0) {
+    rows.push({
+      key: 'advance',
+      label: 'Выезд для замеров и составления КП (входит в аванс 1-го этапа)',
       percentLabel: 'Замеры',
       workingDays: '1–3 р.д.',
       amount: effectiveAdvance,
@@ -137,78 +152,101 @@ export function calculateProposalSchedule(proposal: CommercialProposal): {
     });
   }
 
+  const deductForStage1 = measurementMode === 'deduct_stage1' ? effectiveAdvance : 0;
+
   if (is2Stages) {
-    const rawStage1 = Math.round(finalTotal * 0.5);
-    const rawStage2 = Math.max(0, finalTotal - rawStage1);
+    const defaultRaw1 = Math.round(finalTotal * 0.5);
+    const hasCustom1 = typeof customMap.stage1 === 'number' && Number.isFinite(customMap.stage1);
+    const hasCustom2 = typeof customMap.stage2 === 'number' && Number.isFinite(customMap.stage2);
 
-    if (effectiveAdvance > rawStage1) {
-      advanceExceedsStage1 = true;
-    }
+    const stage1 = hasCustom1
+      ? Math.max(0, Math.round(customMap.stage1))
+      : Math.max(0, defaultRaw1 - deductForStage1);
 
-    const stage1 = Math.max(0, rawStage1 - effectiveAdvance);
-    const stage2 = Math.max(0, finalTotal - effectiveAdvance - stage1);
+    const stage2 = hasCustom2
+      ? Math.max(0, Math.round(customMap.stage2))
+      : Math.max(0, finalTotal - deductForStage1 - stage1);
+
+    const defaultLabel1 =
+      deductForStage1 > 0
+        ? 'Этап I: аванс 50% (15 дней), концепция, планировка, обмерный план, расстановка мебели, сантехника, выезд по салонам и 3D (за вычетом замеров)'
+        : 'Этап I: аванс 50% (15 дней), концепция, планировка, обмерный план, расстановка мебели, сантехника, выезд по салонам и 3D';
+    const defaultLabel2 =
+      'Этап II: аванс 50% (15 дней), вся рабочая документация, 3D-визуализации всех помещений, схема привязки освещения, утверждение и альбом в 2 экз.';
 
     rows.push(
       {
         key: 'stage1',
-        label:
-          effectiveAdvance > 0
-            ? 'Этап I: аванс 50% (15 дней) — концепция, планировка, обмерный план, расстановка мебели, сантехника, выезд по салонам и 3D (за вычетом замеров)'
-            : 'Этап I: аванс 50% (15 дней) — концепция, планировка, обмерный план, расстановка мебели, сантехника, выезд по салонам и 3D',
+        label: customLabels.stage1 !== undefined ? customLabels.stage1 : defaultLabel1,
         percentLabel: '50%',
-        workingDays: '15 р.д.',
+        workingDays: customWorkingDays.stage1 || '15 р.д.',
         amount: stage1,
       },
       {
         key: 'stage2',
-        label: 'Этап II: аванс 50% (15 дней) — вся рабочая документация, 3D-визуализации всех помещений, схема привязки освещения, утверждение и альбом в 2 экз.',
+        label: customLabels.stage2 !== undefined ? customLabels.stage2 : defaultLabel2,
         percentLabel: '50%',
-        workingDays: '15 р.д.',
+        workingDays: customWorkingDays.stage2 || '15 р.д.',
         amount: stage2,
       }
     );
   } else {
     // 3 stages
-    const rawStage1 = Math.round(finalTotal * 0.3);
-    const rawStage2 = Math.round(finalTotal * 0.5);
-    const rawStage3 = Math.max(0, finalTotal - rawStage1 - rawStage2);
+    const defaultRaw1 = Math.round(finalTotal * 0.3);
+    const defaultRaw2 = Math.round(finalTotal * 0.5);
 
-    if (effectiveAdvance > rawStage1) {
-      advanceExceedsStage1 = true;
-    }
+    const hasCustom1 = typeof customMap.stage1 === 'number' && Number.isFinite(customMap.stage1);
+    const hasCustom2 = typeof customMap.stage2 === 'number' && Number.isFinite(customMap.stage2);
+    const hasCustom3 = typeof customMap.stage3 === 'number' && Number.isFinite(customMap.stage3);
 
-    const stage1 = Math.max(0, rawStage1 - effectiveAdvance);
-    const excessAfter1 = Math.max(0, effectiveAdvance - rawStage1);
-    const stage2 = Math.max(0, rawStage2 - excessAfter1);
-    const stage3 = Math.max(0, finalTotal - effectiveAdvance - stage1 - stage2);
+    const stage1 = hasCustom1
+      ? Math.max(0, Math.round(customMap.stage1))
+      : Math.max(0, defaultRaw1 - deductForStage1);
+
+    const stage2 = hasCustom2
+      ? Math.max(0, Math.round(customMap.stage2))
+      : Math.max(0, defaultRaw2);
+
+    const stage3 = hasCustom3
+      ? Math.max(0, Math.round(customMap.stage3))
+      : Math.max(0, finalTotal - deductForStage1 - stage1 - stage2);
+
+    const defaultLabel1 =
+      deductForStage1 > 0
+        ? 'Этап I: аванс 30% (~10 дней) - 10 000 ₽ (концепция, планировка, мебель, сантехника, выезд по салонам, 3D санузлов и кухни)'
+        : 'Этап I: аванс 30% (~10 дней), концепция, планировка, мебель, сантехника, выезд по салонам, 3D санузлов и кухни';
+    const defaultLabel2 =
+      'Этап II: аванс 50% (~10 дней), отрисовка всех помещений в 3D, правки и утверждение 3D, контрольный выезд в салоны';
+    const defaultLabel3 =
+      'Этап III: аванс 20% остаток (~10 дней), комплект дизайн-проекта в полном объеме, ведомость оборудования, печать альбома в 2 экз.';
 
     rows.push(
       {
         key: 'stage1',
-        label:
-          effectiveAdvance > 0
-            ? 'Этап I: аванс 30% (~10 дней) − 10 000 ₽ (концепция, планировка, мебель, сантехника, выезд по салонам, 3D санузлов и кухни)'
-            : 'Этап I: аванс 30% (~10 дней) — концепция, планировка, мебель, сантехника, выезд по салонам, 3D санузлов и кухни',
+        label: customLabels.stage1 !== undefined ? customLabels.stage1 : defaultLabel1,
         percentLabel: '30%',
-        workingDays: '10 р.д.',
+        workingDays: customWorkingDays.stage1 || '10 р.д.',
         amount: stage1,
       },
       {
         key: 'stage2',
-        label: 'Этап II: аванс 50% (~10 дней) — отрисовка всех помещений в 3D-формате, правки и утверждение 3D, контрольный выезд в салоны',
+        label: customLabels.stage2 !== undefined ? customLabels.stage2 : defaultLabel2,
         percentLabel: '50%',
-        workingDays: '10 р.д.',
+        workingDays: customWorkingDays.stage2 || '10 р.д.',
         amount: stage2,
       },
       {
         key: 'stage3',
-        label: 'Этап III: аванс 20% остаток (~10 дней) — комплект дизайн-проекта в полном объёме, ведомость оборудования, печать альбома в 2 экз.',
+        label: customLabels.stage3 !== undefined ? customLabels.stage3 : defaultLabel3,
         percentLabel: '20%',
-        workingDays: '10 р.д.',
+        workingDays: customWorkingDays.stage3 || '10 р.д.',
         amount: stage3,
       }
     );
   }
+
+  const scheduleSum = rows.reduce((acc, r) => acc + (r.isAlreadyPaid ? 0 : r.amount), 0);
+  const scheduleDelta = scheduleSum - finalTotal;
 
   return {
     safeArea,
@@ -219,6 +257,8 @@ export function calculateProposalSchedule(proposal: CommercialProposal): {
     effectiveAdvance,
     advanceExceedsStage1,
     totalWorkingDays,
+    scheduleSum,
+    scheduleDelta,
     rows,
   };
 }
@@ -991,22 +1031,20 @@ export const ProposalBuilderView: React.FC<ProposalBuilderViewProps> = ({
 
                 {/* Key Recommendation Figures */}
                 <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-3">
-                  <div className="bg-[#0A0A0A] p-3 text-white">
-                    <div className="text-[10px] text-[#A3A3A3]">Безопасная скидка до</div>
-                    <div
-                      className={`mt-0.5 font-mono text-base font-bold tabular-nums ${
-                        discountRec.recommendedDiscountAmount > 0 && !discountRec.isCurrentDiscountOverSafe
-                          ? 'text-[#4ADE80]'
-                          : discountRec.recommendedDiscountAmount > 0
-                          ? 'text-[#FBBF24]'
-                          : 'text-[#F87171]'
-                      }`}
-                    >
-                      {formatCurrency(discountRec.recommendedDiscountAmount)}
+                  <div className="bg-[#0A0A0A] p-3.5 text-white">
+                    <div className="flex items-center justify-between text-[11px] text-[#A3A3A3]">
+                      <span>Рекомендуемая скидка и итоговая цена</span>
+                      <span className="font-mono">{discountRec.recommendedDiscountPercent.toFixed(1)}%</span>
                     </div>
-                    <div className="mt-0.5 font-mono text-[10px] tabular-nums text-[#A3A3A3]">
-                      {discountRec.recommendedDiscountPercent.toFixed(1)}% · КП от{' '}
-                      {formatCurrency(discountRec.newContractAfterRecommended)}
+                    <div className="mt-1 flex flex-col gap-1 sm:flex-row sm:items-baseline sm:justify-between">
+                      <div className="font-mono text-base font-bold text-[#4ADE80]">
+                        Скидка {formatCurrency(discountRec.recommendedDiscountAmount)}
+                      </div>
+                      <div className="font-mono text-sm font-semibold text-white">
+                        {discountRec.baseTotal !== discountRec.newContractAfterRecommended
+                          ? `было ${formatCurrency(discountRec.baseTotal)} -> станет ${formatCurrency(discountRec.newContractAfterRecommended)}`
+                          : `Итого со скидкой: ${formatCurrency(discountRec.newContractAfterRecommended)}`}
+                      </div>
                     </div>
                   </div>
 
@@ -1063,32 +1101,51 @@ export const ProposalBuilderView: React.FC<ProposalBuilderViewProps> = ({
 
                 {/* Quick Apply / Reset Discount Actions */}
                 <div className="mt-3 flex flex-wrap items-center gap-2">
-                  {discountRec.recommendedDiscountAmount > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        handleFinalContractChange(
-                          Math.max(0, calc.baseTotal - discountRec.recommendedDiscountAmount)
-                        );
-                        onNotify?.(
-                          `Применена рекомендуемая скидка −${formatCurrency(discountRec.recommendedDiscountAmount)}`
-                        );
-                      }}
-                      disabled={calc.discountAmount === discountRec.recommendedDiscountAmount}
-                      className={`flex min-h-[38px] flex-1 items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold transition-colors sm:flex-none ${
-                        calc.discountAmount === discountRec.recommendedDiscountAmount
-                          ? 'border border-[#15803D] bg-[#F0FDF4] text-[#15803D]'
-                          : 'bg-[#0A0A0A] text-white hover:bg-[#262626]'
-                      }`}
-                    >
-                      <Check className="h-3.5 w-3.5 shrink-0" />
-                      <span>
-                        {calc.discountAmount === discountRec.recommendedDiscountAmount
-                          ? 'Рекомендуемая скидка применена'
-                          : `Применить −${formatCurrency(discountRec.recommendedDiscountAmount)}`}
-                      </span>
-                    </button>
-                  )}
+                  {(() => {
+                    const safeRecAmount = Math.max(0, discountRec.recommendedDiscountAmount);
+                    const isZeroOrNegative = safeRecAmount <= 0;
+                    const isAlreadyApplied = calc.discountAmount === safeRecAmount;
+
+                    return (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (!isZeroOrNegative) {
+                            const cleanRecTotal = Math.max(0, discountRec.newContractAfterRecommended);
+                            const nextProposal = {
+                              ...activeProposal,
+                              finalContractTotal: cleanRecTotal,
+                              discountAmount: safeRecAmount,
+                            };
+                            delete (nextProposal as any).customStageAmounts;
+                            onUpdateProposal(nextProposal);
+                            onNotify?.(`Применена рекомендуемая скидка −${formatCurrency(safeRecAmount)} (итог ${formatCurrency(cleanRecTotal)})`);
+                          }
+                        }}
+                        disabled={isZeroOrNegative || isAlreadyApplied}
+                        className={`flex min-h-[38px] flex-1 items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold transition-colors sm:flex-none ${
+                          isZeroOrNegative
+                            ? 'border border-[#D4D4D4] bg-[#F5F5F5] text-[#737373] cursor-not-allowed'
+                            : isAlreadyApplied
+                            ? 'border border-[#15803D] bg-[#F0FDF4] text-[#15803D]'
+                            : 'bg-[#0A0A0A] text-white hover:bg-[#262626]'
+                        }`}
+                      >
+                        {isZeroOrNegative ? (
+                          <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-[#737373]" />
+                        ) : (
+                          <Check className="h-3.5 w-3.5 shrink-0" />
+                        )}
+                        <span>
+                          {isZeroOrNegative
+                            ? 'Скидка не рекомендуется (0 ₽)'
+                            : isAlreadyApplied
+                            ? 'Рекомендуемая скидка применена'
+                            : `Применить −${formatCurrency(safeRecAmount)}`}
+                        </span>
+                      </button>
+                    );
+                  })()}
 
                   {calc.discountAmount > 0 && (
                     <button
@@ -1277,20 +1334,20 @@ export const ProposalBuilderView: React.FC<ProposalBuilderViewProps> = ({
               </div>
               <div className="space-y-2">
                 {activeDeliverables.map((item, idx) => (
-                  <div key={idx} className="flex items-center gap-2">
-                    <span className="w-5 shrink-0 font-mono text-[11px] tabular-nums text-[#737373]">
+                  <div key={idx} className="flex items-start gap-2">
+                    <span className="mt-2 w-5 shrink-0 font-mono text-[11px] tabular-nums text-[#737373]">
                       {String(idx + 1).padStart(2, '0')}
                     </span>
-                    <input
-                      type="text"
+                    <textarea
+                      rows={2}
                       value={item}
                       onChange={(e) => handleUpdateDeliverable(idx, e.target.value)}
-                      className="h-9 flex-1 border border-[#E5E7EB] bg-white px-2.5 text-xs text-[#0A0A0A] focus:border-[#111827] focus:outline-none"
+                      className="min-h-[44px] flex-1 border border-[#E5E7EB] bg-white p-2 text-xs text-[#0A0A0A] focus:border-[#111827] focus:outline-none resize-y"
                     />
                     <button
                       type="button"
                       onClick={() => handleRemoveDeliverable(idx)}
-                      className="flex h-9 w-9 shrink-0 items-center justify-center border border-[#E5E7EB] text-[#737373] transition-colors hover:border-[#DC2626] hover:text-[#DC2626]"
+                      className="mt-1 flex h-9 w-9 shrink-0 items-center justify-center border border-[#E5E7EB] text-[#737373] transition-colors hover:border-[#DC2626] hover:text-[#DC2626]"
                       aria-label="Удалить пункт"
                     >
                       <X className="h-3.5 w-3.5" />
@@ -1299,13 +1356,13 @@ export const ProposalBuilderView: React.FC<ProposalBuilderViewProps> = ({
                 ))}
               </div>
 
-              <form onSubmit={handleAddDeliverable} className="mt-2.5 flex gap-2">
-                <input
-                  type="text"
+              <form onSubmit={handleAddDeliverable} className="mt-2.5 flex items-start gap-2">
+                <textarea
+                  rows={2}
                   value={newDeliverableText}
                   onChange={(e) => setNewDeliverableText(e.target.value)}
                   placeholder="Добавить пункт в проект..."
-                  className="h-9 flex-1 border border-[#E5E7EB] bg-[#F8F9FA] px-3 text-xs text-[#0A0A0A] focus:border-[#111827] focus:bg-white focus:outline-none"
+                  className="min-h-[44px] flex-1 border border-[#E5E7EB] bg-[#F8F9FA] p-2 text-xs text-[#0A0A0A] focus:border-[#111827] focus:bg-white focus:outline-none resize-y"
                 />
                 <button
                   type="submit"
@@ -1395,6 +1452,20 @@ export const ProposalBuilderView: React.FC<ProposalBuilderViewProps> = ({
                     <div className="text-xs font-semibold text-[#0A0A0A]">Комплектация</div>
                   </div>
                 </label>
+
+                <label className="flex cursor-pointer items-start gap-2.5 border border-[#E5E7EB] bg-[#F8F9FA] p-3 transition-colors hover:border-[#111827] sm:col-span-2">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(activeProposal.showSignatureBlock)}
+                    onChange={(e) =>
+                      handlePatch({ showSignatureBlock: e.target.checked })
+                    }
+                    className="mt-0.5 h-4 w-4 accent-[#0A0A0A]"
+                  />
+                  <div>
+                    <div className="text-xs font-semibold text-[#0A0A0A]">Добавить блок подписи внизу КП</div>
+                  </div>
+                </label>
               </div>
             </div>
           </div>
@@ -1402,9 +1473,14 @@ export const ProposalBuilderView: React.FC<ProposalBuilderViewProps> = ({
           {/* 3. Measurement Advance & Payment Schedule (Collapsible Бюджет КП) */}
           <div className="border border-[#E5E7EB] bg-white p-5">
             <div className="flex items-center justify-between border-b border-[#E5E7EB] pb-3">
-              <h2 className="text-sm font-semibold text-[#0A0A0A]">
-                03. Бюджет КП и график этапов
-              </h2>
+              <div>
+                <h2 className="text-sm font-semibold text-[#0A0A0A]">
+                  03. Бюджет КП и график этапов
+                </h2>
+                <div className="mt-0.5 text-[11px] text-[#525252]">
+                  Свободное редактирование замеров, сумм оплат и описания каждого этапа
+                </div>
+              </div>
               <button
                 type="button"
                 onClick={() => setIsBudgetSectionOpen((v) => !v)}
@@ -1420,62 +1496,237 @@ export const ProposalBuilderView: React.FC<ProposalBuilderViewProps> = ({
             </div>
 
             {isBudgetSectionOpen && (
-              <div className="mt-4 space-y-3">
-                <div className="border border-[#E5E7EB] bg-[#F8F9FA] p-3.5">
-                  <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                    <label className="flex cursor-pointer items-center gap-2.5">
-                      <input
-                        type="checkbox"
-                        checked={activeProposal.hasMeasurementAdvance}
-                        onChange={(e) =>
-                          handlePatch({ hasMeasurementAdvance: e.target.checked })
-                        }
-                        className="h-4 w-4 accent-[#0A0A0A]"
-                      />
-                      <span className="text-xs font-semibold text-[#0A0A0A]">
-                        Учесть аванс за замеры (10 000 ₽)
-                      </span>
-                    </label>
-
-                    {activeProposal.hasMeasurementAdvance && (
+              <div className="mt-4 space-y-4">
+                <div className="border border-[#E5E7EB] bg-[#F8F9FA] p-3.5 space-y-3">
+                  <div className="text-xs font-semibold text-[#0A0A0A]">Выезд для замеров (10 000 ₽)</div>
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                    {[
+                      { id: 'deduct_stage1', label: 'Учесть как аванс (вычесть из 1 этапа)' },
+                      { id: 'already_paid', label: 'Уже оплачено (зелёная строка)' },
+                      { id: 'remove', label: 'Убрать из КП' },
+                    ].map((mode) => {
+                      const currentMode = activeProposal.measurementMode || (activeProposal.hasMeasurementAdvance ? 'deduct_stage1' : 'remove');
+                      const isSelected = currentMode === mode.id;
+                      return (
+                        <button
+                          key={mode.id}
+                          type="button"
+                          onClick={() => handlePatch({ measurementMode: mode.id as any, hasMeasurementAdvance: mode.id !== 'remove' })}
+                          className={`border p-2 text-left text-xs font-medium transition-colors ${
+                            isSelected
+                              ? 'border-[#0A0A0A] bg-[#0A0A0A] text-white'
+                              : 'border-[#D4D4D4] bg-white text-[#525252] hover:border-[#0A0A0A]'
+                          }`}
+                        >
+                          {mode.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  {(activeProposal.measurementMode || (activeProposal.hasMeasurementAdvance ? 'deduct_stage1' : 'remove')) !== 'remove' && (
+                    <div className="flex items-center justify-between gap-2 pt-2 border-t border-[#E5E7EB]">
+                      <span className="text-xs text-[#525252]">Сумма замеров:</span>
                       <div className="flex items-center gap-1.5">
                         <input
                           type="number"
                           min={0}
                           step={1000}
-                          value={activeProposal.measurementAdvanceAmount}
-                          onChange={(e) =>
-                            handlePatch({
-                              measurementAdvanceAmount: Math.max(0, parseFloat(e.target.value) || 0),
-                            })
+                          value={
+                            activeProposal.measurementAdvanceAmount === 0
+                              ? ''
+                              : activeProposal.measurementAdvanceAmount
                           }
-                          className="h-9 w-28 border border-[#111827] bg-white px-2.5 text-right font-mono text-xs font-semibold tabular-nums text-[#0A0A0A] focus:outline-none"
+                          onChange={(e) => {
+                            const raw = e.target.value;
+                            const val = raw === '' ? 0 : Math.max(0, parseFloat(raw) || 0);
+                            handlePatch({ measurementAdvanceAmount: val });
+                          }}
+                          placeholder="10000"
+                          className="h-8 w-28 border border-[#111827] bg-white px-2.5 text-right font-mono text-xs font-semibold tabular-nums text-[#0A0A0A] focus:outline-none"
                         />
                         <span className="text-xs text-[#525252]">₽</span>
                       </div>
-                    )}
-                  </div>
+                    </div>
+                  )}
                 </div>
 
-                <div className="divide-y divide-[#E5E7EB] border border-[#E5E7EB] text-xs">
-                  {calc.rows.map((row) => (
-                    <div key={row.key} className="flex items-center justify-between gap-3 px-3 py-2">
-                      <div className="min-w-0">
-                        <div className="truncate font-medium text-[#0A0A0A]">{row.label}</div>
-                        <div className="font-mono text-[11px] text-[#525252]">
-                          {row.percentLabel} · {row.workingDays}
+                <div className="space-y-4">
+                  {calc.rows.map((row) => {
+                    const isAdv = row.isAdvance;
+                    const stageKey = row.key; // 'stage1', 'stage2', 'stage3'
+                    const currentCustomVal =
+                      activeProposal.customStageAmounts?.[stageKey] ?? row.amount;
+
+                    // Calculate default text for this row
+                    const effectiveAdvance = calc.effectiveAdvance;
+                    const is2Stages = activeProposal.templateChoice === 'template_2_stages';
+                    let defaultRowText = row.label;
+                    if (stageKey === 'stage1') {
+                      defaultRowText = is2Stages
+                        ? effectiveAdvance > 0
+                          ? 'Этап I: аванс 50% (15 дней), концепция, планировка, обмерный план, расстановка мебели, сантехника, выезд по салонам и 3D (за вычетом замеров)'
+                          : 'Этап I: аванс 50% (15 дней), концепция, планировка, обмерный план, расстановка мебели, сантехника, выезд по салонам и 3D'
+                        : effectiveAdvance > 0
+                        ? 'Этап I: аванс 30% (~10 дней) - 10 000 ₽ (концепция, планировка, мебель, сантехника, выезд по салонам, 3D санузлов и кухни)'
+                        : 'Этап I: аванс 30% (~10 дней), концепция, планировка, мебель, сантехника, выезд по салонам, 3D санузлов и кухни';
+                    } else if (stageKey === 'stage2') {
+                      defaultRowText = is2Stages
+                        ? 'Этап II: аванс 50% (15 дней), вся рабочая документация, 3D-визуализации всех помещений, схема привязки освещения, утверждение и альбом в 2 экз.'
+                        : 'Этап II: аванс 50% (~10 дней), отрисовка всех помещений в 3D, правки и утверждение 3D, контрольный выезд в салоны';
+                    } else if (stageKey === 'stage3') {
+                      defaultRowText =
+                        'Этап III: аванс 20% остаток (~10 дней), комплект дизайн-проекта в полном объеме, ведомость оборудования, печать альбома в 2 экз.';
+                    }
+
+                    const currentLabelText =
+                      activeProposal.customStageLabels?.[stageKey] !== undefined
+                        ? activeProposal.customStageLabels[stageKey]
+                        : defaultRowText;
+
+                    return (
+                      <div
+                        key={row.key}
+                        className="border border-[#E5E7EB] bg-[#FAFAFA] p-3.5 space-y-3"
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="text-xs font-bold text-[#0A0A0A]">
+                            {isAdv ? 'Выезд для замеров' : `Плата за ${row.label.split(':')[0] || row.percentLabel}`}
+                          </div>
+                          <div className="flex items-center gap-2">
+                            <span className="font-mono text-[11px] text-[#525252]">
+                              {row.percentLabel} · {row.workingDays}
+                            </span>
+                            {!isAdv && (
+                              <div className="flex items-center gap-1.5">
+                                <input
+                                  type="number"
+                                  min={0}
+                                  step={1000}
+                                  value={currentCustomVal === 0 ? '' : currentCustomVal}
+                                  onChange={(e) => {
+                                    const raw = e.target.value;
+                                    const val = raw === '' ? 0 : Math.max(0, parseFloat(raw) || 0);
+                                    const nextCustomMap = {
+                                      ...(activeProposal.customStageAmounts || {}),
+                                      [stageKey]: val,
+                                    };
+                                    handlePatch({ customStageAmounts: nextCustomMap });
+                                  }}
+                                  placeholder="0"
+                                  className="h-8 w-28 border border-[#111827] bg-white px-2 text-right font-mono text-xs font-semibold tabular-nums text-[#0A0A0A] focus:outline-none"
+                                />
+                                <span className="text-xs text-[#525252]">₽</span>
+                              </div>
+                            )}
+                            {isAdv && (
+                              <div className="font-mono text-xs font-bold tabular-nums text-[#0A0A0A]">
+                                {formatCurrency(row.amount)}
+                              </div>
+                            )}
+                          </div>
                         </div>
+
+                        {!isAdv && (
+                          <div className="space-y-2">
+                            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E5E7EB] pb-2 text-[11px]">
+                              <span className="text-[#525252]">Срок выполнения этапа:</span>
+                              <input
+                                type="text"
+                                value={activeProposal.customStageWorkingDays?.[stageKey] ?? row.workingDays}
+                                onChange={(e) => {
+                                  const nextDays = {
+                                    ...(activeProposal.customStageWorkingDays || {}),
+                                    [stageKey]: e.target.value,
+                                  };
+                                  handlePatch({ customStageWorkingDays: nextDays });
+                                }}
+                                className="h-7 w-28 border border-[#D4D4D4] bg-white px-2 text-center font-mono text-xs text-[#0A0A0A] focus:border-[#111827] focus:outline-none"
+                              />
+                            </div>
+                            <div className="space-y-1.5">
+                            <div className="flex items-center justify-between text-[11px]">
+                              <label className="font-medium text-[#525252]">
+                                Состав работ / описание этапа (доступно для правок):
+                              </label>
+                              {activeProposal.customStageLabels?.[stageKey] !== undefined && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const nextLabels = {
+                                      ...(activeProposal.customStageLabels || {}),
+                                    };
+                                    delete nextLabels[stageKey];
+                                    handlePatch({ customStageLabels: nextLabels });
+                                    onNotify?.('Текст этапа сброшен к шаблону');
+                                  }}
+                                  className="text-[10px] text-[#2563EB] hover:underline"
+                                >
+                                  Сбросить текст к шаблону
+                                </button>
+                              )}
+                            </div>
+                            <textarea
+                              rows={2}
+                              value={currentLabelText}
+                              onChange={(e) => {
+                                const nextLabels = {
+                                  ...(activeProposal.customStageLabels || {}),
+                                  [stageKey]: e.target.value,
+                                };
+                                handlePatch({ customStageLabels: nextLabels });
+                              }}
+                              className="w-full border border-[#D4D4D4] bg-white p-2 text-xs text-[#0A0A0A] focus:border-[#111827] focus:outline-none"
+                            />
+                          </div>
+                        </div>
+                        )}
                       </div>
-                      <div className="shrink-0 font-mono font-semibold tabular-nums text-[#0A0A0A]">
-                        {formatCurrency(row.amount)}
-                      </div>
+                    );
+                  })}
+
+                  <div className="border border-[#E5E7EB] bg-[#F8F9FA] px-4 py-3 space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-semibold text-[#0A0A0A]">Итого по графику оплат:</span>
+                      <span className="font-mono text-sm font-bold tabular-nums text-[#0A0A0A]">
+                        {formatCurrency(calc.scheduleSum)}
+                      </span>
                     </div>
-                  ))}
-                  <div className="flex items-center justify-between bg-[#F8F9FA] px-3 py-2 font-semibold">
-                    <span>Итого по графику</span>
-                    <span className="font-mono tabular-nums text-[#0A0A0A]">
-                      {formatCurrency(calc.finalTotal)}
-                    </span>
+
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#E5E7EB] pt-2 text-[11px]">
+                      <span className="text-[#525252]">
+                        Сумма по договору КП: {formatCurrency(calc.finalTotal)}
+                      </span>
+                      {calc.scheduleDelta === 0 ? (
+                        <span className="font-semibold text-[#15803D]">
+                          ✓ График полностью сошёлся с суммой КП
+                        </span>
+                      ) : calc.scheduleDelta > 0 ? (
+                        <span className="font-semibold text-[#DC2626]">
+                          Превышение графика на +{formatCurrency(calc.scheduleDelta)}
+                        </span>
+                      ) : (
+                        <span className="font-semibold text-[#D97706]">
+                          Остаток до суммы КП: {formatCurrency(Math.abs(calc.scheduleDelta))}
+                        </span>
+                      )}
+                    </div>
+
+                    {calc.scheduleDelta !== 0 && (
+                      <div className="pt-1">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const nextProposal = { ...activeProposal };
+                            delete nextProposal.customStageAmounts;
+                            onUpdateProposal(nextProposal);
+                            onNotify?.('График оплат сброшен к пропорциональному автораспределению');
+                          }}
+                          className="text-[11px] font-medium text-[#2563EB] hover:underline"
+                        >
+                          Сбросить ручные правки сумм (автораспределение по долям)
+                        </button>
+                      </div>
+                    )}
                   </div>
                 </div>
               </div>
@@ -1516,94 +1767,80 @@ export const ProposalBuilderView: React.FC<ProposalBuilderViewProps> = ({
 
             {/* Object & Client Passport Grid */}
             <section className="kp-print-avoid-break mt-6 grid grid-cols-1 border border-[#E5E7EB] sm:grid-cols-2">
-              <div className="border-b border-[#E5E7EB] p-4 sm:border-r">
-                <div className="text-[11px] font-medium text-[#525252]">Заказчик</div>
-                <div className="mt-1 text-sm font-semibold text-[#0A0A0A]">
-                  {(activeProposal.clientName || '').trim() || 'Не указан'}
+              {Boolean((activeProposal.clientName || '').trim() || (activeProposal.clientPhone || '').trim()) && (
+                <div className="border-b border-[#E5E7EB] p-4 sm:border-r">
+                  <div className="text-[11px] font-medium text-[#525252]">Заказчик</div>
+                  {(activeProposal.clientName || '').trim() && (
+                    <div className="mt-1 text-sm font-semibold text-[#0A0A0A]">
+                      {activeProposal.clientName.trim()}
+                    </div>
+                  )}
+                  {(activeProposal.clientPhone || '').trim() && (
+                    <div className="mt-0.5 font-mono text-xs tabular-nums text-[#525252]">
+                      {activeProposal.clientPhone.trim()}
+                    </div>
+                  )}
                 </div>
-                {(activeProposal.clientPhone || '').trim() && (
-                  <div className="mt-0.5 font-mono text-xs tabular-nums text-[#525252]">
-                    {(activeProposal.clientPhone || '').trim()}
-                  </div>
-                )}
-              </div>
+              )}
 
-              <div className="border-b border-[#E5E7EB] p-4">
-                <div className="text-[11px] font-medium text-[#525252]">Объект проектирования</div>
-                <div className="mt-1 text-sm font-semibold text-[#0A0A0A]">
-                  {(activeProposal.objectTitle || '').trim() || 'Объект не указан'}
+              {Boolean((activeProposal.objectTitle || '').trim() || (activeProposal.city || '').trim()) && (
+                <div className="border-b border-[#E5E7EB] p-4 sm:border-r">
+                  <div className="text-[11px] font-medium text-[#525252]">Объект проектирования</div>
+                  {(activeProposal.objectTitle || '').trim() && (
+                    <div className="mt-1 text-sm font-semibold text-[#0A0A0A]">
+                      {activeProposal.objectTitle.trim()}
+                    </div>
+                  )}
+                  {Boolean((activeProposal.city || '').trim() || activeProposal.objectType) && (
+                    <div className="mt-0.5 text-xs text-[#525252]">
+                      {[
+                        (activeProposal.city || '').trim(),
+                        activeProposal.objectType === 'commercial'
+                          ? 'Коммерческое помещение'
+                          : 'Жилой интерьер',
+                      ]
+                        .filter(Boolean)
+                        .join(' · ')}
+                    </div>
+                  )}
                 </div>
-                <div className="mt-0.5 text-xs text-[#525252]">
-                  {[
-                    (activeProposal.city || '').trim(),
-                    activeProposal.objectType === 'commercial'
-                      ? 'Коммерческое помещение'
-                      : 'Жилой интерьер',
-                  ]
-                    .filter(Boolean)
-                    .join(' · ')}
-                </div>
-              </div>
+              )}
 
               <div className="border-b border-[#E5E7EB] p-4 sm:border-b-0 sm:border-r">
                 <div className="text-[11px] font-medium text-[#525252]">
                   Площадь по обмерному плану
                 </div>
-                <div className="mt-1 font-mono text-base font-bold tabular-nums text-[#0A0A0A]">
-                  {calc.safeArea} м²
+                <div className="mt-1 flex items-baseline justify-between gap-2">
+                  <span className="font-mono text-base font-bold tabular-nums text-[#0A0A0A]">
+                    {calc.safeArea} м²
+                  </span>
+                  {(activeProposal.measurementPlanUrl || '').trim() && (
+                    <a
+                      href={(() => {
+                        const u = activeProposal.measurementPlanUrl.trim();
+                        return /^https?:\/\//i.test(u) ? u : `https://${u}`;
+                      })()}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-xs font-semibold text-[#111827] hover:underline"
+                    >
+                      Обмерный план ↗
+                    </a>
+                  )}
                 </div>
               </div>
 
               <div className="p-4">
                 <div className="text-[11px] font-medium text-[#525252]">
-                  Выбранный шаблон КП и срок разработки
+                  Срок выполнения проекта
                 </div>
                 <div className="mt-1 text-sm font-semibold text-[#0A0A0A]">
-                  {activeTemplate.title}
+                  {activeTemplate.shortTitle.replace(/КП на \d+ этапа/, '').trim() || 'Индивидуальный дизайн-проект'}
                 </div>
                 <div className="mt-0.5 font-mono text-xs tabular-nums text-[#525252]">
                   {activeTemplate.durationLabel}
                 </div>
               </div>
-            </section>
-
-            {/* Section 01: Scope of Work */}
-            <section className="mt-7">
-              <div className="mb-2.5 flex items-baseline justify-between border-b border-[#111827] pb-1.5">
-                <h3 className="text-xs font-bold tracking-[0.06em] text-[#0A0A0A]">
-                  01. СОСТАВ ПРОЕКТНЫХ РАБОТ
-                </h3>
-              </div>
-
-              <table className="w-full border-collapse text-left text-xs">
-                <tbody>
-                  {activeDeliverables.map((item, index) => (
-                    <tr key={index} className="kp-print-avoid-break border-b border-[#E5E7EB]">
-                      <td className="w-10 py-2.5 pr-3 align-top font-mono text-[11px] tabular-nums text-[#525252]">
-                        {String(index + 1).padStart(2, '0')}
-                      </td>
-                      <td className="py-2.5 text-[#0A0A0A]">{item || '—'}</td>
-                      <td className="w-20 py-2.5 pl-3 text-right font-mono text-[11px] text-[#15803D]">
-                        Включено
-                      </td>
-                    </tr>
-                  ))}
-                  {activeOptions.supervision && (
-                    <tr className="kp-print-avoid-break border-b border-[#E5E7EB] bg-[#F8F9FA]">
-                      <td className="w-10 py-2.5 pr-3 font-mono text-[11px] text-[#0A0A0A]">+</td>
-                      <td className="py-2.5 font-medium text-[#0A0A0A]">Авторский надзор</td>
-                      <td className="w-24 py-2.5 pl-3 text-right font-mono text-[11px]">Доп. опция</td>
-                    </tr>
-                  )}
-                  {activeOptions.sourcing && (
-                    <tr className="kp-print-avoid-break border-b border-[#E5E7EB] bg-[#F8F9FA]">
-                      <td className="w-10 py-2.5 pr-3 font-mono text-[11px] text-[#0A0A0A]">+</td>
-                      <td className="py-2.5 font-medium text-[#0A0A0A]">Комплектация объекта</td>
-                      <td className="w-24 py-2.5 pl-3 text-right font-mono text-[11px]">Доп. опция</td>
-                    </tr>
-                  )}
-                </tbody>
-              </table>
             </section>
 
             {/* Section 02: Cost Estimate & Payment Schedule */}
@@ -1614,41 +1851,47 @@ export const ProposalBuilderView: React.FC<ProposalBuilderViewProps> = ({
                 </h3>
               </div>
 
-              <table className="w-full border-collapse text-xs">
-                <thead>
-                  <tr className="border-b border-[#E5E7EB] bg-[#F8F9FA] text-[11px] text-[#525252]">
-                    <th className="px-3 py-2 text-left font-medium">Этап / Наименование</th>
-                    <th className="px-3 py-2 text-right font-medium">Срок / Доля</th>
-                    <th className="px-3 py-2 text-right font-medium">Сумма</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {calc.rows.map((row) => (
-                    <tr
-                      key={row.key}
-                      className={`kp-print-avoid-break border-b border-[#E5E7EB] ${
-                        row.isAdvance ? 'bg-[#F8F9FA]' : ''
-                      }`}
-                    >
-                      <td className="px-3 py-3 text-[#0A0A0A]">{row.label}</td>
-                      <td className="px-3 py-3 text-right font-mono tabular-nums text-[#525252] whitespace-nowrap">
-                        {row.percentLabel} · {row.workingDays}
-                      </td>
-                      <td className="px-3 py-3 text-right font-mono font-semibold tabular-nums text-[#0A0A0A] whitespace-nowrap">
-                        {formatCurrency(row.amount)}
-                      </td>
-                    </tr>
-                  ))}
-                  <tr className="kp-print-avoid-break border-t-2 border-[#111827] bg-[#111827] text-white">
-                    <td className="px-3 py-3 text-xs font-bold tracking-[0.04em]" colSpan={2}>
-                      ИТОГО ПО ДОГОВОРУ ({calc.safeArea} м² × {formatCurrency(activeProposal.ratePerSqm)}/м²)
-                    </td>
-                    <td className="px-3 py-3 text-right font-mono text-base font-bold tabular-nums">
-                      {formatCurrency(calc.finalTotal)}
-                    </td>
-                  </tr>
-                </tbody>
-              </table>
+              <div className="space-y-2">
+                {calc.rows.map((row: any) => (
+                  <div
+                    key={row.key}
+                    className={`kp-print-avoid-break border p-3.5 ${
+                      row.isAlreadyPaid
+                        ? 'border-[#15803D] bg-[#F0FDF4] text-[#15803D]'
+                        : row.isAdvance
+                        ? 'border-[#E5E7EB] bg-[#F8F9FA]'
+                        : 'border-[#E5E7EB] bg-[#FAFAFA]'
+                    }`}
+                  >
+                    <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                      <div className={`text-xs font-bold ${row.isAlreadyPaid ? 'text-[#15803D]' : 'text-[#0A0A0A]'}`}>
+                        {row.label}
+                      </div>
+                      <div className="flex items-center gap-3 shrink-0">
+                        <span className={`font-mono text-xs ${row.isAlreadyPaid ? 'text-[#15803D]' : 'text-[#525252]'} whitespace-nowrap`}>
+                          {row.percentLabel} · {row.workingDays}
+                        </span>
+                        <span className={`font-mono text-sm font-bold tabular-nums ${row.isAlreadyPaid ? 'text-[#15803D]' : 'text-[#0A0A0A]'} whitespace-nowrap`}>
+                          {formatCurrency(row.amount)}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                ))}
+
+                <div className="kp-print-avoid-break flex items-center justify-between border-t-2 border-[#111827] bg-[#111827] p-3.5 text-white">
+                  <div className="text-xs font-bold tracking-[0.04em]">
+                    ИТОГО ПО ДОГОВОРУ
+                    <span className="hidden sm:inline font-normal opacity-80">
+                      {' '}
+                      ({calc.safeArea} м² × {formatCurrency(activeProposal.ratePerSqm)}/м²)
+                    </span>
+                  </div>
+                  <div className="font-mono text-base font-bold tabular-nums whitespace-nowrap">
+                    {formatCurrency(calc.finalTotal)}
+                  </div>
+                </div>
+              </div>
             </section>
 
             {/* Section 03: Outside project notes, What you get in hand, Bonus */}
@@ -1675,40 +1918,35 @@ export const ProposalBuilderView: React.FC<ProposalBuilderViewProps> = ({
               )}
             </section>
 
-            {/* Footer & Signature Block */}
-            <footer className="kp-print-avoid-break mt-9 border-t-2 border-[#0A0A0A] pt-5">
-              <div className="grid grid-cols-1 gap-6 sm:grid-cols-2">
+            {/* Footer / Signature Block (Optional) */}
+            <footer className="kp-print-avoid-break mt-9 border-t border-[#0A0A0A] pt-4 text-xs text-[#525252]">
+              <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
                 <div>
-                  <LimurLogo className="h-12 w-auto shrink-0" />
-                  <div className="mt-2 text-[11px] text-[#525252]">
-                    Архитектурное проектирование и дизайн интерьеров · limurproject.ru
+                  <LimurLogo className="h-10 w-auto shrink-0" />
+                  <div className="mt-1 text-[11px] text-[#525252]">
+                    Архитектурное проектирование и дизайн интерьеров
                   </div>
-                  <div className="mt-6 flex items-end justify-between border-b border-[#111827] pb-1 text-[11px] text-[#525252]">
-                    <span>Руководитель студии</span>
-                    <span>Подпись / дата</span>
+                  <div className="mt-0.5 font-mono text-[11px] text-[#111827]">
+                    https://limurproject.ru
                   </div>
                 </div>
 
-                <div className="flex flex-col justify-between">
-                  <div>
-                    <div className="text-xs font-semibold text-[#0A0A0A]">
-                      Согласование заказчика
+                {activeProposal.showSignatureBlock && (
+                  <div className="grid grid-cols-2 gap-6 text-right">
+                    <div>
+                      <div className="text-[11px] font-semibold text-[#0A0A0A]">Руководитель студии</div>
+                      <div className="mt-6 border-b border-[#111827]"></div>
+                      <div className="mt-1 text-[10px] text-[#737373]">подпись / дата</div>
                     </div>
-                    <div className="mt-1 text-[11px] text-[#525252]">
-                      {(activeProposal.clientName || '').trim() || 'Заказчик'}
-                      {activeProposal.status === 'approved' && (
-                        <span className="ml-2 inline-flex items-center gap-1 font-semibold text-[#15803D]">
-                          <Check className="h-3 w-3" />
-                          Согласовано
-                        </span>
-                      )}
+                    <div>
+                      <div className="text-[11px] font-semibold text-[#0A0A0A]">
+                        {(activeProposal.clientName || '').trim() || 'Заказчик'}
+                      </div>
+                      <div className="mt-6 border-b border-[#111827]"></div>
+                      <div className="mt-1 text-[10px] text-[#737373]">подпись / дата</div>
                     </div>
                   </div>
-                  <div className="mt-6 flex items-end justify-between border-b border-[#111827] pb-1 text-[11px] text-[#525252]">
-                    <span>Заказчик</span>
-                    <span>Подпись / дата</span>
-                  </div>
-                </div>
+                )}
               </div>
             </footer>
           </article>

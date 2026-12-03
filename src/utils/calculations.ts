@@ -1033,7 +1033,7 @@ export function calculateProposalDiscountRecommendation(params: {
       isCurrentOverFotLimit: false,
       isCurrentBelowMarginTarget: false,
       isRisky: true,
-      statusMessage: 'Укажите площадь и ставку ₽/м², чтобы рассчитать рекомендуемую скидку.',
+      statusMessage: 'Укажите площадь и ставку за кв.м для расчета рекомендуемой скидки.',
     };
   }
 
@@ -1052,17 +1052,14 @@ export function calculateProposalDiscountRecommendation(params: {
   const minContractByMargin =
     forecastTotalCosts > 0 ? forecastTotalCosts / (1 - marginRatio) : 0;
 
-  const maxDiscountByFot = Math.max(0, Math.floor(baseTotal - minContractByFot));
-  const maxDiscountByMargin = Math.max(0, Math.floor(baseTotal - minContractByMargin));
-  const maxDiscountWithoutLoss = Math.max(0, Math.floor(baseTotal - forecastTotalCosts));
+  const minSafeRaw = Math.max(minContractByFot, minContractByMargin, forecastTotalCosts);
+  // Round up minimum safe contract to nearest 5,000 ₽ so the clean safe contract ends in 000 or 5000
+  const cleanSafeContract = minSafeRaw <= 0 ? 0 : Math.ceil(minSafeRaw / 5000) * 5000;
 
-  const recommendedDiscountAmount = Math.max(
-    0,
-    Math.min(maxDiscountByFot, maxDiscountByMargin, maxDiscountWithoutLoss)
-  );
-  const recommendedDiscountPercent = (recommendedDiscountAmount / baseTotal) * 100;
+  const newContractAfterRecommended = Math.max(0, Math.min(baseTotal, cleanSafeContract));
+  const recommendedDiscountAmount = Math.max(0, baseTotal - newContractAfterRecommended);
+  const recommendedDiscountPercent = baseTotal > 0 ? (recommendedDiscountAmount / baseTotal) * 100 : 0;
 
-  const newContractAfterRecommended = Math.max(0, baseTotal - recommendedDiscountAmount);
   const fotPercentAfterRecommended =
     newContractAfterRecommended > 0 ? (forecastFot / newContractAfterRecommended) * 100 : 0;
   const marginAmountAfterRecommended = newContractAfterRecommended - forecastTotalCosts;
@@ -1074,7 +1071,7 @@ export function calculateProposalDiscountRecommendation(params: {
   let limitingFactor: ProposalDiscountRecommendation['limitingFactor'];
   if (recommendedDiscountAmount <= 0) {
     limitingFactor = 'already_over_limit';
-  } else if (maxDiscountByFot <= maxDiscountByMargin) {
+  } else if (minContractByFot >= minContractByMargin) {
     limitingFactor = 'fot_limit';
   } else {
     limitingFactor = 'margin_floor';
@@ -1095,15 +1092,15 @@ export function calculateProposalDiscountRecommendation(params: {
 
   let statusMessage: string;
   if (currentMarginAmount < 0) {
-    statusMessage = `Введённая сумма договора (${formatCurrency(currentFinalTotal)}) ниже прогнозных затрат (${formatCurrency(forecastTotalCosts)}) — проект уходит в минус.`;
+    statusMessage = `Введенная сумма договора ниже прогнозных затрат. Проект уходит в убыток.`;
   } else if (isCurrentDiscountOverSafe) {
-    statusMessage = `Текущая скидка (${formatCurrency(currentDiscountAmount)}) превышает безопасный лимит (${formatCurrency(recommendedDiscountAmount)}): ФОТ вырастет до ${currentFotPercent.toFixed(1)}% (порог ${fotLimitPercent}%), маржа снизится до ${currentMarginPercent.toFixed(1)}%.`;
+    statusMessage = `Текущая скидка превышает безопасный лимит. ФОТ вырастет выше целевого порога.`;
   } else if (recommendedDiscountAmount <= 0) {
-    statusMessage = `Безопасная скидка — 0 ₽: при прогнозном ФОТ ${baseFotPercent.toFixed(1)}% и общих затратах ${formatCurrency(forecastTotalCosts)} снижение цены выведет проект за порог ФОТ ${fotLimitPercent}% или ниже маржи ${safeMarginTargetPercent}%.`;
+    statusMessage = `Безопасная скидка 0 рублей. Снижение цены выведет проект за порог ФОТ.`;
   } else if (limitingFactor === 'fot_limit') {
-    statusMessage = `Ограничено порогом ФОТ ${fotLimitPercent}%: при скидке до ${formatCurrency(recommendedDiscountAmount)} доля команды составит ${fotPercentAfterRecommended.toFixed(1)}%, а маржа — ${marginPercentAfterRecommended.toFixed(1)}%.`;
+    statusMessage = `Ограничено порогом ФОТ ${fotLimitPercent}%. Итоговая сумма округлена до кратности 5000 рублей.`;
   } else {
-    statusMessage = `Ограничено целевой маржой ${safeMarginTargetPercent}%: при скидке до ${formatCurrency(recommendedDiscountAmount)} ФОТ составит ${fotPercentAfterRecommended.toFixed(1)}% (в пределах ${fotLimitPercent}%), а маржа сохранится на уровне ${marginPercentAfterRecommended.toFixed(1)}%.`;
+    statusMessage = `Ограничено целевой маржой ${safeMarginTargetPercent}%. Итоговая сумма округлена до кратности 5000 рублей.`;
   }
 
   return {
@@ -1120,9 +1117,9 @@ export function calculateProposalDiscountRecommendation(params: {
     currentFotPercent,
     currentMarginAmount,
     currentMarginPercent,
-    maxDiscountByFot,
-    maxDiscountByMargin,
-    maxDiscountWithoutLoss,
+    maxDiscountByFot: Math.max(0, Math.floor(baseTotal - minContractByFot)),
+    maxDiscountByMargin: Math.max(0, Math.floor(baseTotal - minContractByMargin)),
+    maxDiscountWithoutLoss: Math.max(0, Math.floor(baseTotal - forecastTotalCosts)),
     recommendedDiscountAmount,
     recommendedDiscountPercent,
     newContractAfterRecommended,

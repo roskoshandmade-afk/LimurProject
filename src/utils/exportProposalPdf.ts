@@ -193,9 +193,9 @@ export async function exportProposalPdf({
   const halfW = contentW / 2;
   const padX = 3.5;
 
-  const clientNameText = (proposal.clientName || '').trim() || 'Не указан';
+  const clientNameText = (proposal.clientName || '').trim();
   const clientPhoneText = (proposal.clientPhone || '').trim();
-  const objectTitleText = (proposal.objectTitle || '').trim() || 'Объект не указан';
+  const objectTitleText = (proposal.objectTitle || '').trim();
   const objectMetaText = [
     (proposal.city || '').trim(),
     proposal.objectType === 'commercial' ? 'Коммерческое помещение' : 'Жилой интерьер',
@@ -203,11 +203,12 @@ export async function exportProposalPdf({
     .filter(Boolean)
     .join(' · ');
 
+  const cleanPkgTitle = activeTemplate.shortTitle.replace(/КП на \d+ этапа/, '').trim() || 'Индивидуальный дизайн-проект';
   const clientNameLines = doc.splitTextToSize(clientNameText, halfW - padX * 2) as string[];
   const objectTitleLines = doc.splitTextToSize(objectTitleText, halfW - padX * 2) as string[];
   const row1H = Math.max(18, 9 + Math.max(clientNameLines.length, objectTitleLines.length) * 4.4 + 4.5);
 
-  const pkgTitleLines = doc.splitTextToSize(packageTitle, halfW - padX * 2) as string[];
+  const pkgTitleLines = doc.splitTextToSize(cleanPkgTitle, halfW - padX * 2) as string[];
   const row2H = Math.max(17, 9 + pkgTitleLines.length * 4.4 + 4.5);
 
   const gridH = row1H + row2H;
@@ -279,7 +280,7 @@ export async function exportProposalPdf({
   doc.setFont('ArchSans', 'normal');
   doc.setFontSize(7.2);
   doc.setTextColor(82, 82, 82);
-  doc.text('Выбранный шаблон КП и срок', marginX + halfW + padX, row2Y + 4.8);
+  doc.text('Срок выполнения проекта', marginX + halfW + padX, row2Y + 4.8);
 
   doc.setFont('ArchSans', 'bold');
   doc.setFontSize(9.5);
@@ -293,57 +294,7 @@ export async function exportProposalPdf({
 
   y += gridH + 7;
 
-  // 3. SECTION 01: SCOPE OF WORK
-  ensureSpace(22);
-  doc.setFont('ArchSans', 'bold');
-  doc.setFontSize(9);
-  doc.setTextColor(10, 10, 10);
-  doc.text('01. СОСТАВ ПРОЕКТНЫХ РАБОТ', marginX, y);
-
-  y += 2.2;
-  doc.setDrawColor(17, 24, 39);
-  doc.setLineWidth(0.45);
-  doc.line(marginX, y, marginX + contentW, y);
-  y += 1;
-
-  const customDeliverables = Array.isArray(proposal.customDeliverables)
-    ? proposal.customDeliverables
-    : [];
-  const deliverables = customDeliverables.length
-    ? customDeliverables
-    : activeTemplate.deliverables;
-
-  deliverables.forEach((item, idx) => {
-    const wrapped = doc.splitTextToSize((item || '').trim() || '—', contentW - 36) as string[];
-    const rowH = Math.max(7.2, wrapped.length * 4 + 3.2);
-    ensureSpace(rowH + 2);
-
-    const textY = y + 4.4;
-
-    doc.setFont('ArchMono', 'normal');
-    doc.setFontSize(7.8);
-    doc.setTextColor(82, 82, 82);
-    doc.text(String(idx + 1).padStart(2, '0'), marginX + 2, textY);
-
-    doc.setFont('ArchSans', 'normal');
-    doc.setFontSize(8.3);
-    doc.setTextColor(10, 10, 10);
-    doc.text(wrapped, marginX + 11, textY);
-
-    doc.setFont('ArchMono', 'normal');
-    doc.setFontSize(7.5);
-    doc.setTextColor(21, 128, 61);
-    doc.text('Включено', marginX + contentW - 2, textY, { align: 'right' });
-
-    y += rowH;
-    doc.setDrawColor(229, 231, 235);
-    doc.setLineWidth(0.2);
-    doc.line(marginX, y, marginX + contentW, y);
-  });
-
-  y += 7.5;
-
-  // 4. SECTION 02: COST ESTIMATE & PAYMENT SCHEDULE
+  // 3. SECTION 02: COST ESTIMATE & PAYMENT SCHEDULE
   ensureSpace(46);
   doc.setFont('ArchSans', 'bold');
   doc.setFontSize(9);
@@ -378,12 +329,15 @@ export async function exportProposalPdf({
   doc.setLineWidth(0.2);
   doc.line(marginX, y, marginX + contentW, y);
 
-  calc.rows.forEach((row) => {
+  calc.rows.forEach((row: any) => {
     const labelLines = doc.splitTextToSize(row.label, 102) as string[];
     const rowH = Math.max(7.6, labelLines.length * 4 + 3.6);
     ensureSpace(rowH + 2);
 
-    if (row.isAdvance) {
+    if (row.isAlreadyPaid) {
+      doc.setFillColor(240, 253, 244);
+      doc.rect(marginX, y, contentW, rowH, 'F');
+    } else if (row.isAdvance) {
       doc.setFillColor(248, 249, 250);
       doc.rect(marginX, y, contentW, rowH, 'F');
     }
@@ -392,18 +346,18 @@ export async function exportProposalPdf({
 
     doc.setFont('ArchSans', row.isAdvance ? 'bold' : 'normal');
     doc.setFontSize(8.1);
-    doc.setTextColor(10, 10, 10);
+    doc.setTextColor(row.isAlreadyPaid ? 21 : 10, row.isAlreadyPaid ? 128 : 10, row.isAlreadyPaid ? 61 : 10);
     doc.text(labelLines, payCols.stage, textY);
 
     doc.setFont('ArchMono', 'normal');
     doc.setFontSize(7.8);
-    doc.setTextColor(82, 82, 82);
+    doc.setTextColor(row.isAlreadyPaid ? 21 : 82, row.isAlreadyPaid ? 128 : 82, row.isAlreadyPaid ? 61 : 82);
     doc.text(row.workingDays, payCols.daysRight, textY, { align: 'right' });
     doc.text(row.percentLabel, payCols.pctRight, textY, { align: 'right' });
 
     doc.setFont('ArchMono', 'bold');
     doc.setFontSize(8.3);
-    doc.setTextColor(10, 10, 10);
+    doc.setTextColor(row.isAlreadyPaid ? 21 : 10, row.isAlreadyPaid ? 128 : 10, row.isAlreadyPaid ? 61 : 10);
     doc.text(formatCurrency(row.amount), payCols.amountRight, textY, { align: 'right' });
 
     y += rowH;
@@ -432,34 +386,39 @@ export async function exportProposalPdf({
 
   y += 15;
 
-  // 5. OUTSIDE PROJECT, WHAT YOU GET IN HAND, BONUS
+  // 4. OUTSIDE PROJECT, WHAT YOU GET IN HAND, BONUS
   ensureSpace(35);
   const sectionsToPrint = [
-    { title: 'Вне проекта:', text: proposal.outsideProjectNotes || activeTemplate.outsideProjectNotes },
-    { title: 'Что вы получаете на руки:', text: proposal.whatYouGetInHand || activeTemplate.whatYouGetInHand },
+    { title: 'Вне проекта:', text: proposal.outsideProjectNotes || activeTemplate.outsideProjectNotes, isBonus: false },
+    { title: 'Что вы получаете на руки:', text: proposal.whatYouGetInHand || activeTemplate.whatYouGetInHand, isBonus: false },
   ];
   if (proposal.bonusNotes) {
-    sectionsToPrint.push({ title: 'БОНУС:', text: proposal.bonusNotes });
+    sectionsToPrint.push({ title: 'БОНУС:', text: proposal.bonusNotes, isBonus: true });
   }
 
-  sectionsToPrint.forEach(({ title, text }) => {
+  sectionsToPrint.forEach(({ title, text, isBonus }) => {
     if (!text) return;
     const bodyLines = doc.splitTextToSize(text, contentW - 6) as string[];
     const boxH = Math.max(14, 6 + bodyLines.length * 4.2 + 3);
     ensureSpace(boxH + 3);
 
-    doc.setFillColor(248, 249, 250);
-    doc.setDrawColor(229, 231, 235);
+    if (isBonus) {
+      doc.setFillColor(240, 253, 244);
+      doc.setDrawColor(21, 128, 61);
+    } else {
+      doc.setFillColor(248, 249, 250);
+      doc.setDrawColor(229, 231, 235);
+    }
     doc.rect(marginX, y, contentW, boxH, 'FD');
 
     doc.setFont('ArchSans', 'bold');
     doc.setFontSize(8);
-    doc.setTextColor(10, 10, 10);
+    doc.setTextColor(isBonus ? 21 : 10, isBonus ? 128 : 10, isBonus ? 61 : 10);
     doc.text(title, marginX + 3, y + 4.5);
 
     doc.setFont('ArchSans', 'normal');
     doc.setFontSize(7.8);
-    doc.setTextColor(82, 82, 82);
+    doc.setTextColor(isBonus ? 10 : 82, isBonus ? 10 : 82, isBonus ? 10 : 82);
     doc.text(bodyLines, marginX + 3, y + 9);
 
     y += boxH + 4;
@@ -467,61 +426,80 @@ export async function exportProposalPdf({
 
   y += 4;
 
-  // 6. SIGNATURE BLOCK
-  ensureSpace(48);
-  doc.setDrawColor(10, 10, 10);
-  doc.setLineWidth(0.6);
-  doc.line(marginX, y, marginX + contentW, y);
-  y += 5;
+  // 6. SIGNATURE BLOCK (Optional)
+  if (proposal.showSignatureBlock) {
+    ensureSpace(48);
+    doc.setDrawColor(10, 10, 10);
+    doc.setLineWidth(0.6);
+    doc.line(marginX, y, marginX + contentW, y);
+    y += 5;
 
-  const sigColW = (contentW - 14) / 2;
-  const rightColX = marginX + sigColW + 14;
+    const sigColW = (contentW - 14) / 2;
+    const rightColX = marginX + sigColW + 14;
 
-  const footerLogo = await drawLimurLogoPdf(doc, marginX, y, 24);
+    const footerLogo = await drawLimurLogoPdf(doc, marginX, y, 24);
 
-  doc.setFont('ArchSans', 'normal');
-  doc.setFontSize(7.8);
-  doc.setTextColor(82, 82, 82);
-  doc.text('Архитектурное проектирование и дизайн интерьеров', marginX, y + footerLogo.heightMm + 3.2);
-
-  doc.setFont('ArchMono', 'normal');
-  doc.setFontSize(7.8);
-  doc.setTextColor(10, 10, 10);
-  doc.textWithLink('https://limurproject.ru', marginX, y + footerLogo.heightMm + 7.4, {
-    url: 'https://limurproject.ru',
-  });
-
-  doc.setFont('ArchSans', 'bold');
-  doc.setFontSize(9);
-  doc.setTextColor(10, 10, 10);
-  doc.text('Согласование заказчика', rightColX, y + 3.2);
-
-  doc.setFont('ArchSans', 'normal');
-  doc.setFontSize(8);
-  doc.setTextColor(82, 82, 82);
-  doc.text((proposal.clientName || '').trim() || 'Заказчик', rightColX, y + 7.8);
-
-  if (proposal.status === 'approved') {
-    doc.setFont('ArchSans', 'bold');
+    doc.setFont('ArchSans', 'normal');
     doc.setFontSize(7.8);
-    doc.setTextColor(21, 128, 61);
-    doc.text('Статус: Согласовано', rightColX, y + 12.2);
+    doc.setTextColor(82, 82, 82);
+    doc.text('Архитектурное проектирование и дизайн интерьеров', marginX, y + footerLogo.heightMm + 3.2);
+
+    doc.setFont('ArchMono', 'normal');
+    doc.setFontSize(7.8);
+    doc.setTextColor(10, 10, 10);
+    doc.textWithLink('https://limurproject.ru', marginX, y + footerLogo.heightMm + 7.4, {
+      url: 'https://limurproject.ru',
+    });
+
+    doc.setFont('ArchSans', 'bold');
+    doc.setFontSize(9);
+    doc.setTextColor(10, 10, 10);
+    doc.text('Согласование заказчика', rightColX, y + 3.2);
+
+    doc.setFont('ArchSans', 'normal');
+    doc.setFontSize(8);
+    doc.setTextColor(82, 82, 82);
+    doc.text((proposal.clientName || '').trim() || 'Заказчик', rightColX, y + 7.8);
+
+    if (proposal.status === 'approved') {
+      doc.setFont('ArchSans', 'bold');
+      doc.setFontSize(7.8);
+      doc.setTextColor(21, 128, 61);
+      doc.text('Статус: Согласовано', rightColX, y + 12.2);
+    }
+
+    const sigLineY = y + footerLogo.heightMm + 16;
+    doc.setDrawColor(17, 24, 39);
+    doc.setLineWidth(0.3);
+    doc.line(marginX, sigLineY, marginX + sigColW, sigLineY);
+    doc.line(rightColX, sigLineY, rightColX + sigColW, sigLineY);
+
+    doc.setFont('ArchSans', 'normal');
+    doc.setFontSize(7.2);
+    doc.setTextColor(115, 115, 115);
+    doc.text('Руководитель студии', marginX, sigLineY + 3.8);
+    doc.text('Подпись / дата', marginX + sigColW, sigLineY + 3.8, { align: 'right' });
+
+    doc.text('Заказчик', rightColX, sigLineY + 3.8);
+    doc.text('Подпись / дата', rightColX + sigColW, sigLineY + 3.8, { align: 'right' });
+  } else {
+    ensureSpace(22);
+    doc.setDrawColor(10, 10, 10);
+    doc.setLineWidth(0.4);
+    doc.line(marginX, y, marginX + contentW, y);
+    y += 4;
+    const footerLogo = await drawLimurLogoPdf(doc, marginX, y, 20);
+    doc.setFont('ArchSans', 'normal');
+    doc.setFontSize(7.8);
+    doc.setTextColor(82, 82, 82);
+    doc.text('Архитектурное проектирование и дизайн интерьеров', marginX, y + footerLogo.heightMm + 2.8);
+    doc.setFont('ArchMono', 'normal');
+    doc.setFontSize(7.8);
+    doc.setTextColor(10, 10, 10);
+    doc.textWithLink('https://limurproject.ru', marginX, y + footerLogo.heightMm + 6.8, {
+      url: 'https://limurproject.ru',
+    });
   }
-
-  const sigLineY = y + footerLogo.heightMm + 16;
-  doc.setDrawColor(17, 24, 39);
-  doc.setLineWidth(0.3);
-  doc.line(marginX, sigLineY, marginX + sigColW, sigLineY);
-  doc.line(rightColX, sigLineY, rightColX + sigColW, sigLineY);
-
-  doc.setFont('ArchSans', 'normal');
-  doc.setFontSize(7.2);
-  doc.setTextColor(115, 115, 115);
-  doc.text('Руководитель студии', marginX, sigLineY + 3.8);
-  doc.text('Подпись / дата', marginX + sigColW, sigLineY + 3.8, { align: 'right' });
-
-  doc.text('Заказчик', rightColX, sigLineY + 3.8);
-  doc.text('Подпись / дата', rightColX + sigColW, sigLineY + 3.8, { align: 'right' });
 
   // 7. FOOTER ON EVERY PAGE
   const totalPages = doc.getNumberOfPages();

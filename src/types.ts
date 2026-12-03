@@ -20,6 +20,8 @@ export type CommercialProposalPackageType = 'base' | 'standard' | 'premium' | st
 
 export type PaymentSchemeTemplate = '3-stage-30-50-20' | '2-stage-50-50' | 'custom';
 
+export type MeasurementAdvanceMode = 'deduct_stage1' | 'already_paid' | 'remove';
+
 export interface CommercialProposal {
   id: string;
   number: string; // Автонумерация, например КП-2026/001
@@ -36,16 +38,21 @@ export interface CommercialProposal {
   finalContractTotal: number;
   hasMeasurementAdvance: boolean;
   measurementAdvanceAmount: number;
+  measurementMode?: MeasurementAdvanceMode;
   templateChoice: CommercialProposalTemplateChoice;
   customDeliverables: string[];
   outsideProjectNotes: string;
   whatYouGetInHand: string;
   bonusNotes?: string;
+  customStageAmounts?: Record<string, number>;
+  customStageLabels?: Record<string, string>;
+  customStageWorkingDays?: Record<string, string>;
   options: {
     supervision: boolean;
     sourcing: boolean;
   };
   measurementPlanUrl: string;
+  showSignatureBlock?: boolean;
   convertedProjectId?: string;
   // Backward compatibility optional fields
   paymentTemplate?: CommercialProposalPaymentTemplate;
