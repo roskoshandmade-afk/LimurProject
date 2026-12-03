@@ -366,6 +366,26 @@ export async function exportProposalPdf({
     doc.line(marginX, y, marginX + contentW, y);
   });
 
+  // Optional Discount Banner
+  if (calc.discountAmount > 0) {
+    ensureSpace(7);
+    doc.setFillColor(248, 249, 250);
+    doc.setDrawColor(209, 213, 219);
+    doc.setLineWidth(0.3);
+    doc.rect(marginX, y, contentW, 6.5, 'FD');
+
+    doc.setFont('ArchSans', 'bold');
+    doc.setFontSize(7.5);
+    doc.setTextColor(21, 128, 61);
+    doc.text(`СКИДКА ДЛЯ КЛИЕНТА: −${formatCurrency(calc.discountAmount)} (−${calc.discountPercent}%)`, payCols.stage, y + 4.3);
+
+    doc.setFont('ArchMono', 'normal');
+    doc.setFontSize(7.5);
+    doc.setTextColor(82, 82, 82);
+    doc.text(`Сумма до скидки: ${formatCurrency(calc.baseTotal)}`, payCols.amountRight, y + 4.3, { align: 'right' });
+    y += 7.5;
+  }
+
   // Total summary bar
   ensureSpace(9);
   doc.setDrawColor(17, 24, 39);
@@ -378,7 +398,13 @@ export async function exportProposalPdf({
   doc.setFont('ArchSans', 'bold');
   doc.setFontSize(8.2);
   doc.setTextColor(255, 255, 255);
-  doc.text(`ИТОГО ПО ДОГОВОРУ (${calc.safeArea} м² × ${formatCurrency(proposal.ratePerSqm)}/м²)`, payCols.stage, y + 5.5);
+  doc.text(
+    calc.discountAmount > 0
+      ? `ИТОГО СО СКИДКОЙ (${calc.safeArea} м² × ${formatCurrency(proposal.ratePerSqm)}/м²)`
+      : `ИТОГО ПО ДОГОВОРУ (${calc.safeArea} м² × ${formatCurrency(proposal.ratePerSqm)}/м²)`,
+    payCols.stage,
+    y + 5.5
+  );
 
   doc.setFont('ArchMono', 'bold');
   doc.setFontSize(9.5);
