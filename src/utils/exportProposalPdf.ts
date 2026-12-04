@@ -156,7 +156,6 @@ export async function exportProposalPdf({
     STUDIO_KP_TEMPLATES[proposal.templateChoice || 'template_3_stages'] ||
     STUDIO_KP_TEMPLATES.template_3_stages;
 
-  // Single source of truth for project duration: measurements are part of Stage 1 and not added on top
   const durationSummary = calculateProjectDurationSummary(calc.rows);
   const autoDuration = calc.autoProjectDurationLabel || durationSummary.formattedTotal;
   const projectDurationText =
@@ -394,7 +393,6 @@ export async function exportProposalPdf({
       subLines: durLines,
     });
 
-    // Chunk into pairs (rows of 2 columns)
     const cardRows: A4PassportCard[][] = [];
     for (let i = 0; i < cards.length; i += 2) {
       cardRows.push(cards.slice(i, i + 2));
@@ -758,6 +756,48 @@ export async function exportProposalPdf({
     doc.text(formatPdfCurrency(calc.finalTotal), payCols.amountRight, y + 5.5, { align: 'right' });
 
     y += 15;
+  }
+
+  // 3.5. SECTION: СОСТАВ РАБОТ / В ПРОЕКТ ВОЙДЕТ (Compact numbered list without extra badges)
+  const deliverables = Array.isArray(proposal.customDeliverables)
+    ? proposal.customDeliverables.map((d) => (d || '').trim()).filter(Boolean)
+    : [];
+
+  if (deliverables.length > 0) {
+    ensureSpace(20);
+    doc.setFont('ArchSans', 'bold');
+    doc.setFontSize(isMobile ? 9.5 : 9);
+    doc.setTextColor(10, 10, 10);
+    doc.text('СОСТАВ РАБОТ / В ПРОЕКТ ВОЙДЕТ', marginX, y);
+
+    y += 2.2;
+    doc.setDrawColor(17, 24, 39);
+    doc.setLineWidth(0.45);
+    doc.line(marginX, y, marginX + contentW, y);
+    y += 3.5;
+
+    deliverables.forEach((item, idx) => {
+      const numStr = `${String(idx + 1).padStart(2, '0')}.`;
+      doc.setFont('ArchMono', 'bold');
+      doc.setFontSize(isMobile ? 7.4 : 8);
+      doc.setTextColor(82, 82, 82);
+      const numWidth = doc.getTextWidth(numStr) + 2;
+
+      doc.setFont('ArchSans', 'normal');
+      doc.setFontSize(isMobile ? 7.4 : 8);
+      doc.setTextColor(10, 10, 10);
+      const itemLines = doc.splitTextToSize(item, contentW - numWidth - 2) as string[];
+
+      const itemBlockH = itemLines.length * (isMobile ? 3.8 : 4.2) + 2;
+      ensureSpace(itemBlockH);
+
+      doc.text(numStr, marginX, y + 3.2);
+      doc.text(itemLines, marginX + numWidth, y + 3.2);
+
+      y += itemBlockH + 1.5;
+    });
+
+    y += 4;
   }
 
   // 4. OUTSIDE PROJECT, WHAT YOU GET IN HAND, BONUS
