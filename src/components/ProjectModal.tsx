@@ -864,7 +864,7 @@ export const ProjectModal: React.FC<ProjectModalProps> = ({
                     type="number"
                     inputMode="decimal"
                     min="0"
-                    step="0.5"
+                    step="any"
                     value={areaSqm}
                     onChange={(e) => handleAreaChange(e.target.value)}
                     className="h-10 w-full border border-[#0A0A0A] bg-white px-3 font-mono text-sm font-semibold tabular-nums text-[#0A0A0A] focus:outline-none"
@@ -879,7 +879,7 @@ export const ProjectModal: React.FC<ProjectModalProps> = ({
                     type="number"
                     inputMode="numeric"
                     min="0"
-                    step="100"
+                    step="any"
                     value={ratePerSqm}
                     onChange={(e) => handleRateChange(e.target.value)}
                     className="h-10 w-full border border-[#0A0A0A] bg-white px-3 font-mono text-sm font-semibold tabular-nums text-[#0A0A0A] focus:outline-none"
@@ -903,7 +903,7 @@ export const ProjectModal: React.FC<ProjectModalProps> = ({
                     type="number"
                     inputMode="numeric"
                     min="0"
-                    step="1000"
+                    step="any"
                     value={contractAmount}
                     onChange={(e) => handleContractAmountChange(e.target.value)}
                     className="h-10 w-full border-2 border-[#0A0A0A] bg-white px-3 font-mono text-sm font-bold tabular-nums text-[#0A0A0A] focus:outline-none"
@@ -953,7 +953,7 @@ export const ProjectModal: React.FC<ProjectModalProps> = ({
                         type="number"
                         inputMode="numeric"
                         min="0"
-                        step="1000"
+                        step="any"
                         value={measurementFeeAmount}
                         onChange={(e) => handleMeasurementFeeChange(e.target.value)}
                         className="h-8 w-28 border border-[#0A0A0A] bg-white px-2.5 font-mono text-xs font-bold tabular-nums text-[#0A0A0A]"
@@ -1076,7 +1076,7 @@ export const ProjectModal: React.FC<ProjectModalProps> = ({
                         type="number"
                         inputMode="numeric"
                         min="0"
-                        step="1000"
+                        step="any"
                         value={ps.amountInput}
                         onChange={(e) =>
                           updatePaymentStage(ps.id, { amountInput: e.target.value })

@@ -104,12 +104,18 @@ export async function exportProjectFinancialPdf(project: ExportableProject): Pro
   const remainingTotal = Math.max(0, contractTotal - paidTotal);
   const paidPct = contractTotal > 0 ? Math.round((paidTotal / contractTotal) * 100) : 0;
 
-  const overallProgress = project.workStages.length
+  const safeWorkStages = Array.isArray(project.workStages) ? project.workStages : [];
+  const overallProgress = safeWorkStages.length
     ? Math.round(
-        project.workStages.reduce((acc, ws) => acc + (ws.progress || 0), 0) /
-          project.workStages.length
+        safeWorkStages.reduce(
+          (acc, ws) => acc + Math.min(100, Math.max(0, Number(ws?.progress) || 0)),
+          0
+        ) / safeWorkStages.length
       )
     : 0;
+  const completedTasksCount = safeWorkStages.filter(
+    (ws) => Math.min(100, Math.max(0, Number(ws?.progress) || 0)) >= 100
+  ).length;
 
   let y = 16;
 
@@ -178,11 +184,15 @@ export async function exportProjectFinancialPdf(project: ExportableProject): Pro
   doc.text(metaLines, marginX, y);
   y += metaLines.length * 4.5 + 4;
 
-  // Overall readiness bar
+  // Overall actual readiness bar
   doc.setFont('ArchSans', 'normal');
   doc.setFontSize(7.5);
   doc.setTextColor(115, 115, 115);
-  doc.text('ОБЩАЯ ГОТОВНОСТЬ ДИЗАЙН-ПРОЕКТА', marginX, y);
+  const readinessLabel =
+    safeWorkStages.length > 0
+      ? `ФАКТИЧЕСКАЯ ГОТОВНОСТЬ ДИЗАЙН-ПРОЕКТА (ВЫПОЛНЕНО ЗАДАЧ: ${completedTasksCount} ИЗ ${safeWorkStages.length})`
+      : 'ФАКТИЧЕСКАЯ ГОТОВНОСТЬ ДИЗАЙН-ПРОЕКТА';
+  doc.text(readinessLabel, marginX, y);
 
   doc.setFont('ArchMono', 'bold');
   doc.setFontSize(9);
@@ -264,7 +274,9 @@ export async function exportProjectFinancialPdf(project: ExportableProject): Pro
   doc.setFontSize(7);
   doc.setTextColor(115, 115, 115);
   doc.text(
-    remainingTotal > 0 ? 'По графику платежей КП' : 'Договор полностью оплачен',
+    remainingTotal > 0
+      ? `Факт. готовность проекта: ${overallProgress}%`
+      : `Оплачен полностью · факт. готовность ${overallProgress}%`,
     marginX + colW * 2 + 4.5,
     y + 19
   );
@@ -477,7 +489,7 @@ export async function exportProjectFinancialPdf(project: ExportableProject): Pro
             ? 'Ждём ОС'
             : task.progress > 0
             ? 'В работе'
-            : 'По графику';
+            : 'Ожидает старта';
 
         doc.setFont('ArchSans', 'normal');
         doc.setFontSize(7.5);
@@ -488,11 +500,11 @@ export async function exportProjectFinancialPdf(project: ExportableProject): Pro
         } else {
           doc.setTextColor(82, 82, 82);
         }
-        doc.text(statusLabel, marginX + 123, textY);
+        doc.text(statusLabel, marginX + 121, textY);
 
         // Mini progress bar
-        const barX = marginX + 148;
-        const barW = 17;
+        const barX = marginX + 149;
+        const barW = 16;
         doc.setFillColor(236, 236, 233);
         doc.rect(barX, textY - 2.2, barW, 1.8, 'F');
         if (task.progress > 0) {

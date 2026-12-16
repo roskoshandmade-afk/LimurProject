@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Pencil, Plus, Trash2, X } from 'lucide-react';
+import { AlertTriangle, Pencil, Plus, Trash2, X } from 'lucide-react';
 import { createId } from '../data/demoData';
 import {
   AppData,
@@ -7,6 +7,7 @@ import {
   ExpenseCategory,
   StudioExpense,
   StudioExpenseCategory,
+  TeamMember,
   WorklogEntry,
 } from '../types';
 import {
@@ -16,8 +17,21 @@ import {
   formatMonthLabel,
   formatNumber,
   getCurrentMonthIso,
+  getProjectMeasurementFeeInfo,
   getTodayIso,
 } from '../utils/calculations';
+
+const BUILTIN_ASSISTANT_VEDOMOST_MEMBER: TeamMember = {
+  id: 'tm_assistant_vedomost',
+  roleTitle: 'Ассистент и ведомость',
+  code: 'АСВ',
+  costGroup: 'Ассистент и ведомость',
+  paymentType: 'piecework',
+  monthlySalary: 0,
+  allocationBasis: 'area',
+  pieceworkRate: 0,
+  pieceworkUnit: 'этап',
+};
 
 interface WorklogSectionProps {
   data: AppData;
@@ -86,12 +100,27 @@ export const WorklogSection: React.FC<WorklogSectionProps> = ({
   const [studioExpDate, setStudioExpDate] = useState(getTodayIso());
   const [studioExpCategory, setStudioExpCategory] =
     useState<StudioExpenseCategory>('Зарплаты (ЗП)');
+  const [studioExpMemberId, setStudioExpMemberId] = useState('');
   const [studioExpTitle, setStudioExpTitle] = useState('');
   const [studioExpAmount, setStudioExpAmount] = useState('');
   const [studioExpComment, setStudioExpComment] = useState('');
 
+  const worklogRoleOptions = useMemo(() => {
+    const hasAssistantVedomost = data.team.some(
+      (m) =>
+        m.id === BUILTIN_ASSISTANT_VEDOMOST_MEMBER.id ||
+        m.roleTitle.trim().toLowerCase() === 'ассистент и ведомость'
+    );
+    return hasAssistantVedomost
+      ? data.team
+      : [...data.team, BUILTIN_ASSISTANT_VEDOMOST_MEMBER];
+  }, [data.team]);
+
   const projectMap = useMemo(() => new Map(data.projects.map((p) => [p.id, p])), [data.projects]);
-  const memberMap = useMemo(() => new Map(data.team.map((m) => [m.id, m])), [data.team]);
+  const memberMap = useMemo(
+    () => new Map(worklogRoleOptions.map((m) => [m.id, m])),
+    [worklogRoleOptions]
+  );
 
   const activeProjectFilter = fixedProjectId || filterProjectId;
 
@@ -136,11 +165,20 @@ export const WorklogSection: React.FC<WorklogSectionProps> = ({
   }, [data.studioExpenses, filterMonth]);
 
   const selectedMember = memberMap.get(wlMemberId);
+  const selectedWlProject = projectMap.get(wlProjectId);
+  const isSelectedMemberMeasurer = Boolean(
+    selectedMember &&
+      (selectedMember.costGroup === 'Замеры' || /замер/i.test(selectedMember.roleTitle || ''))
+  );
+  const wlMeasurementFeeInfo = useMemo(
+    () => getProjectMeasurementFeeInfo(selectedWlProject),
+    [selectedWlProject]
+  );
 
   const openNewWorklog = () => {
     setEditingWlId(null);
     setWlProjectId(fixedProjectId || data.projects[0]?.id || '');
-    setWlMemberId(data.team[0]?.id || '');
+    setWlMemberId(worklogRoleOptions[0]?.id || '');
     setWlMonth(getCurrentMonthIso());
     setWlDate(getTodayIso());
     setWlArea('');
@@ -246,6 +284,7 @@ export const WorklogSection: React.FC<WorklogSectionProps> = ({
     setEditingStudioExpId(null);
     setStudioExpDate(getTodayIso());
     setStudioExpCategory('Зарплаты (ЗП)');
+    setStudioExpMemberId('');
     setStudioExpTitle('');
     setStudioExpAmount('');
     setStudioExpComment('');
@@ -256,10 +295,24 @@ export const WorklogSection: React.FC<WorklogSectionProps> = ({
     setEditingStudioExpId(exp.id);
     setStudioExpDate(exp.date || getTodayIso());
     setStudioExpCategory(exp.category);
+    setStudioExpMemberId(exp.memberId || '');
     setStudioExpTitle(exp.title);
     setStudioExpAmount(String(exp.amount || ''));
     setStudioExpComment(exp.comment || '');
     setShowStudioExpForm(true);
+  };
+
+  const handleStudioExpMemberChange = (nextMemberId: string) => {
+    const prevMember = studioExpMemberId ? memberMap.get(studioExpMemberId) : undefined;
+    setStudioExpMemberId(nextMemberId);
+    const nextMember = nextMemberId ? memberMap.get(nextMemberId) : undefined;
+    if (!nextMember) return;
+    if (!studioExpTitle.trim() || (prevMember && studioExpTitle.trim() === `ЗП: ${prevMember.roleTitle}`)) {
+      setStudioExpTitle(`ЗП: ${nextMember.roleTitle}`);
+    }
+    if (!studioExpAmount.trim() && nextMember.paymentType === 'salary' && nextMember.monthlySalary > 0) {
+      setStudioExpAmount(String(nextMember.monthlySalary));
+    }
   };
 
   const submitStudioExpense = (e: React.FormEvent) => {
@@ -272,6 +325,10 @@ export const WorklogSection: React.FC<WorklogSectionProps> = ({
       category: studioExpCategory,
       title: studioExpTitle.trim() || studioExpCategory,
       amount: amountNum,
+      memberId:
+        studioExpCategory === 'Зарплаты (ЗП)' && studioExpMemberId
+          ? studioExpMemberId
+          : undefined,
       comment: studioExpComment.trim() || undefined,
     };
     if (editingStudioExpId) {
@@ -375,7 +432,7 @@ export const WorklogSection: React.FC<WorklogSectionProps> = ({
           {subTab === 'worklog' ? (
             <button
               type="button"
-              disabled={data.projects.length === 0 || data.team.length === 0}
+              disabled={data.projects.length === 0 || worklogRoleOptions.length === 0}
               onClick={openNewWorklog}
               className="flex h-9 items-center gap-1.5 bg-[#0A0A0A] px-3.5 text-xs font-medium text-white transition-colors hover:bg-[#262626] disabled:opacity-40 whitespace-nowrap"
             >
@@ -448,7 +505,7 @@ export const WorklogSection: React.FC<WorklogSectionProps> = ({
                 onChange={(e) => handleMemberOrAreaChange(e.target.value, wlArea)}
                 className="h-10 w-full border border-[#D4D4D0] bg-white px-2.5 text-xs text-[#0F0F0F]"
               >
-                {data.team.map((m) => (
+                {worklogRoleOptions.map((m) => (
                   <option key={m.id} value={m.id}>
                     {m.code} · {m.roleTitle} ({m.paymentType === 'salary' ? 'оклад' : 'сделка'})
                   </option>
@@ -486,8 +543,9 @@ export const WorklogSection: React.FC<WorklogSectionProps> = ({
               </label>
               <input
                 type="number"
+                inputMode="decimal"
                 min="0"
-                step="0.5"
+                step="any"
                 value={wlArea}
                 onChange={(e) => handleMemberOrAreaChange(wlMemberId, e.target.value)}
                 placeholder="0"
@@ -504,8 +562,9 @@ export const WorklogSection: React.FC<WorklogSectionProps> = ({
               </label>
               <input
                 type="number"
+                inputMode="decimal"
                 min="0"
-                step="0.5"
+                step="any"
                 value={wlHours}
                 onChange={(e) => setWlHours(e.target.value)}
                 placeholder="0"
@@ -520,7 +579,7 @@ export const WorklogSection: React.FC<WorklogSectionProps> = ({
               <input
                 type="number"
                 min="0"
-                step="100"
+                step="any"
                 value={wlPiecework}
                 onChange={(e) => setWlPiecework(e.target.value)}
                 placeholder={selectedMember?.paymentType === 'salary' ? '0 (оклад)' : 'Сумма ₽'}
@@ -539,6 +598,40 @@ export const WorklogSection: React.FC<WorklogSectionProps> = ({
               />
             </div>
           </div>
+
+          {isSelectedMemberMeasurer &&
+            (wlMeasurementFeeInfo.hasKpMeasurement ||
+              wlMeasurementFeeInfo.hasExistingMeasurerCostLine) && (
+              <div className="mt-3 flex items-start gap-2.5 border border-[#D97706] bg-[#FFFBEB] px-3.5 py-2.5 text-xs text-[#92400E]">
+                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[#D97706]" />
+                <div className="space-y-0.5 leading-snug">
+                  <div className="font-semibold text-[#78350F]">
+                    Подсказка: по объекту «{selectedWlProject?.name}» уже учтены замеры из КП
+                  </div>
+                  <div>
+                    {wlMeasurementFeeInfo.hasKpMeasurement && (
+                      <span>
+                        Сумма замеров в КП:{' '}
+                        <strong className="font-mono">
+                          {formatCurrency(wlMeasurementFeeInfo.kpMeasurementAmount)}
+                        </strong>{' '}
+                        ({wlMeasurementFeeInfo.kpSourceLabel}).{' '}
+                      </span>
+                    )}
+                    {wlMeasurementFeeInfo.hasExistingMeasurerCostLine && (
+                      <span>
+                        В затратах объекта уже есть строка «Замерщик» на{' '}
+                        <strong className="font-mono">
+                          {formatCurrency(wlMeasurementFeeInfo.existingMeasurerCostAmount)}
+                        </strong>
+                        .{' '}
+                      </span>
+                    )}
+                    Убедитесь, что выплата замерщику не дублируется.
+                  </div>
+                </div>
+              </div>
+            )}
 
           <div className="mt-4 flex justify-end gap-2 border-t border-[#D4D4D4] pt-3">
             <button
@@ -624,7 +717,7 @@ export const WorklogSection: React.FC<WorklogSectionProps> = ({
                 type="number"
                 required
                 min="0"
-                step="50"
+                step="any"
                 value={expAmount}
                 onChange={(e) => setExpAmount(e.target.value)}
                 placeholder="0"
@@ -696,7 +789,13 @@ export const WorklogSection: React.FC<WorklogSectionProps> = ({
               <label className="mb-1 block text-xs text-[#6B6B68]">Категория *</label>
               <select
                 value={studioExpCategory}
-                onChange={(e) => setStudioExpCategory(e.target.value as StudioExpenseCategory)}
+                onChange={(e) => {
+                  const nextCat = e.target.value as StudioExpenseCategory;
+                  setStudioExpCategory(nextCat);
+                  if (nextCat !== 'Зарплаты (ЗП)') {
+                    setStudioExpMemberId('');
+                  }
+                }}
                 className="h-10 w-full border border-[#D4D4D0] bg-white px-2.5 text-xs text-[#0F0F0F]"
               >
                 {STUDIO_EXPENSE_CATEGORIES.map((c) => (
@@ -706,6 +805,29 @@ export const WorklogSection: React.FC<WorklogSectionProps> = ({
                 ))}
               </select>
             </div>
+
+            {studioExpCategory === 'Зарплаты (ЗП)' && data.team.length > 0 && (
+              <div>
+                <label className="mb-1 block text-xs text-[#6B6B68]">
+                  Сотрудник из справочника (необязательно)
+                </label>
+                <select
+                  value={studioExpMemberId}
+                  onChange={(e) => handleStudioExpMemberChange(e.target.value)}
+                  className="h-10 w-full border border-[#D4D4D0] bg-white px-2.5 text-xs text-[#0F0F0F]"
+                >
+                  <option value="">Не выбран</option>
+                  {data.team.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.code} · {m.roleTitle}
+                      {m.paymentType === 'salary' && m.monthlySalary > 0
+                        ? ` (${formatCurrency(m.monthlySalary)}/мес)`
+                        : ''}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
 
             <div>
               <label className="mb-1 block text-xs text-[#6B6B68]">Назначение / статья *</label>
@@ -725,7 +847,7 @@ export const WorklogSection: React.FC<WorklogSectionProps> = ({
                 type="number"
                 required
                 min="1"
-                step="100"
+                step="any"
                 value={studioExpAmount}
                 onChange={(e) => setStudioExpAmount(e.target.value)}
                 placeholder="0"
@@ -970,7 +1092,9 @@ export const WorklogSection: React.FC<WorklogSectionProps> = ({
                   </td>
                 </tr>
               ) : (
-                filteredStudioExpenses.map((se) => (
+                filteredStudioExpenses.map((se) => {
+                  const linkedMember = se.memberId ? memberMap.get(se.memberId) : undefined;
+                  return (
                   <tr key={se.id} className="hover:bg-[#F4F4F4]">
                     <td className="px-5 py-3 font-mono tabular-nums text-[#525252] whitespace-nowrap">
                       {formatDate(se.date)}
@@ -980,6 +1104,11 @@ export const WorklogSection: React.FC<WorklogSectionProps> = ({
                     </td>
                     <td className="px-4 py-3">
                       <div className="font-medium text-[#0A0A0A]">{se.title}</div>
+                      {linkedMember && (
+                        <div className="text-[11px] text-[#525252]">
+                          Сотрудник: {linkedMember.code} · {linkedMember.roleTitle}
+                        </div>
+                      )}
                       {se.comment && (
                         <div className="text-[11px] text-[#525252]">{se.comment}</div>
                       )}
@@ -1008,7 +1137,8 @@ export const WorklogSection: React.FC<WorklogSectionProps> = ({
                       </div>
                     </td>
                   </tr>
-                ))
+                  );
+                })
               )}
             </tbody>
             {filteredStudioExpenses.length > 0 && (

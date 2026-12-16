@@ -94,6 +94,7 @@ export type CostRoleGroup =
   | 'Чертёжник'
   | 'Замеры'
   | 'Комплектатор'
+  | 'Ассистент и ведомость'
   | 'Руководитель проекта'
   | 'Печать и логистика'
   | 'Прочие роли';
@@ -104,10 +105,11 @@ export type ProjectCostRole =
   | 'Чертёжник'
   | 'Замерщик'
   | 'Комплектатор'
+  | 'Ассистент и ведомость'
   | 'Бензин и печать альбомов';
 
 export type CostLinePayMode = 'piecework' | 'salary' | 'overhead';
-export type SalaryAllocationUnit = 'sqm' | 'days';
+export type SalaryAllocationUnit = 'active_projects' | 'sqm' | 'days';
 
 export interface ProjectCostLine {
   id: string;
@@ -122,9 +124,10 @@ export interface ProjectCostLine {
   plannedPeriodLabel?: string; // Срок/период плана работы (напр. «1,5 мес.», «Этап 2»)
   // Salaried staff allocation fields (when payMode === 'salary')
   monthlySalary?: number;
-  salaryUnit?: SalaryAllocationUnit; // 'sqm' (м²) or 'days' (дни)
+  salaryUnit?: SalaryAllocationUnit; // 'active_projects' (по активным объектам за месяц), 'sqm' (м²) or 'days' (дни)
+  salaryMonth?: string; // YYYY-MM — месяц расчёта оклада по активным объектам
   workedUnits?: number; // Worked м² or days on this project
-  monthlyCapacityUnits?: number; // Total monthly norm (e.g. 22 days or 150 м²)
+  monthlyCapacityUnits?: number; // Total monthly norm (e.g. 22 days or 150 м²) or active projects count snapshot
   note?: string;
 }
 
@@ -220,6 +223,7 @@ export interface StudioExpense {
   category: StudioExpenseCategory;
   title: string;
   amount: number;
+  memberId?: string; // Опциональная привязка к сотруднику из справочника (для категории «Зарплаты (ЗП)»)
   comment?: string;
 }
 

@@ -27,6 +27,7 @@ const COST_GROUPS: Array<Exclude<CostRoleGroup, 'Печать и логисти�
   'Чертёжник',
   'Замеры',
   'Комплектатор',
+  'Ассистент и ведомость',
   'Руководитель проекта',
   'Прочие роли',
 ];
@@ -286,7 +287,7 @@ export const TeamView: React.FC<TeamViewProps> = ({
                   <input
                     type="number"
                     min="0"
-                    step="1000"
+                    step="any"
                     value={monthlySalary}
                     onChange={(e) => setMonthlySalary(e.target.value)}
                     className="h-10 w-full border border-[#D4D4D0] bg-white px-3 font-mono text-sm tabular-nums text-[#0F0F0F] focus:border-[#0F0F0F] focus:outline-none"
@@ -313,7 +314,7 @@ export const TeamView: React.FC<TeamViewProps> = ({
                   <input
                     type="number"
                     min="0"
-                    step="50"
+                    step="any"
                     value={pieceworkRate}
                     onChange={(e) => setPieceworkRate(e.target.value)}
                     className="h-10 w-full border border-[#D4D4D0] bg-white px-3 font-mono text-sm tabular-nums text-[#0F0F0F] focus:border-[#0F0F0F] focus:outline-none"

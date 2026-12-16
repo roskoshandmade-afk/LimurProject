@@ -487,7 +487,7 @@ export const ProjectDetailView: React.FC<ProjectDetailViewProps> = ({
                   type="number"
                   required
                   min="0"
-                  step="1000"
+                  step="any"
                   value={stageAmount}
                   onChange={(e) => setStageAmount(e.target.value)}
                   className="h-9 w-full border border-[#D4D4D4] bg-white px-3 font-mono text-xs tabular-nums text-[#0F0F0F]"

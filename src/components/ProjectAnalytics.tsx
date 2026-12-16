@@ -359,7 +359,7 @@ export const ProjectAnalytics: React.FC<ProjectAnalyticsProps> = ({
                     <input
                       type="number"
                       min="0"
-                      step="1000"
+                      step="any"
                       value={planDraft[row.group] ?? ''}
                       onChange={(e) =>
                         setPlanDraft((prev) => ({ ...prev, [row.group]: e.target.value }))

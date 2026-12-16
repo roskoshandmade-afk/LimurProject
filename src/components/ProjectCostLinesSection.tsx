@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Check, CheckCheck, Pencil, Plus, Trash2, Users, X } from 'lucide-react';
+import { AlertTriangle, Check, CheckCheck, Pencil, Plus, Trash2, Users, X } from 'lucide-react';
 import { createId } from '../data/demoData';
 import {
   CostLinePayMode,
@@ -13,9 +13,13 @@ import {
 import {
   formatCurrency,
   formatDate,
+  formatMonthLabel,
   formatNumber,
   getCostLineEffectiveBudget,
   getCostLineEffectivePayableNow,
+  getCurrentMonthIso,
+  getProjectMeasurementFeeInfo,
+  getSalariedLineActiveProjectsInfo,
   getSpecialistCrossProjectStats,
   getTodayIso,
 } from '../utils/calculations';
@@ -36,6 +40,7 @@ const COST_ROLES: ProjectCostRole[] = [
   'Чертёжник',
   'Замерщик',
   'Комплектатор',
+  'Ассистент и ведомость',
   'Бензин и печать альбомов',
 ];
 
@@ -65,10 +70,16 @@ export const ProjectCostLinesSection: React.FC<ProjectCostLinesSectionProps> = (
   const [payableNowAmount, setPayableNowAmount] = useState('');
   const [plannedPeriodLabel, setPlannedPeriodLabel] = useState('');
   const [monthlySalary, setMonthlySalary] = useState('95000');
-  const [salaryUnit, setSalaryUnit] = useState<SalaryAllocationUnit>('days');
+  const [salaryUnit, setSalaryUnit] = useState<SalaryAllocationUnit>('active_projects');
+  const [salaryMonth, setSalaryMonth] = useState<string>(getCurrentMonthIso());
   const [workedUnits, setWorkedUnits] = useState('5');
   const [monthlyCapacityUnits, setMonthlyCapacityUnits] = useState('22');
   const [note, setNote] = useState('');
+
+  const effectiveAllProjects = useMemo(
+    () => (allProjects && allProjects.length > 0 ? allProjects : [project]),
+    [allProjects, project]
+  );
 
   const salariedTeam = useMemo(
     () => team.filter((m) => m.paymentType === 'salary' && m.monthlySalary > 0),
@@ -76,8 +87,13 @@ export const ProjectCostLinesSection: React.FC<ProjectCostLinesSectionProps> = (
   );
 
   const crossProjectStats = useMemo(
-    () => getSpecialistCrossProjectStats(allProjects && allProjects.length > 0 ? allProjects : [project]),
-    [allProjects, project]
+    () => getSpecialistCrossProjectStats(effectiveAllProjects),
+    [effectiveAllProjects]
+  );
+
+  const measurementFeeInfo = useMemo(
+    () => getProjectMeasurementFeeInfo(project, editingId),
+    [project, editingId]
   );
 
   // Detect совмещение ролей (specialists assigned to 2+ roles on this project)
@@ -87,7 +103,7 @@ export const ProjectCostLinesSection: React.FC<ProjectCostLinesSectionProps> = (
       if (line.payMode === 'overhead' || line.role === 'Бензин и печать альбомов') continue;
       const key = line.assigneeName.trim().toLowerCase();
       if (!key) continue;
-      const eff = getCostLineEffectiveBudget(line);
+      const eff = getCostLineEffectiveBudget(line, effectiveAllProjects, project.id);
       const curr = map.get(key);
       if (curr) {
         curr.count += 1;
@@ -101,7 +117,7 @@ export const ProjectCostLinesSection: React.FC<ProjectCostLinesSectionProps> = (
       }
     }
     return map;
-  }, [costLines]);
+  }, [costLines, effectiveAllProjects, project.id]);
 
   const multiRoleSpecialists = useMemo(
     () => Array.from(assigneeCounts.values()).filter((item) => item.count > 1),
@@ -122,8 +138,13 @@ export const ProjectCostLinesSection: React.FC<ProjectCostLinesSectionProps> = (
     let totalPayableNow = 0;
     let totalPaid = 0;
     for (const line of costLines) {
-      const eff = getCostLineEffectiveBudget(line);
-      const payableNow = getCostLineEffectivePayableNow(line, finance.paidPercent);
+      const eff = getCostLineEffectiveBudget(line, effectiveAllProjects, project.id);
+      const payableNow = getCostLineEffectivePayableNow(
+        line,
+        finance.paidPercent,
+        effectiveAllProjects,
+        project.id
+      );
       const paid = Math.min(eff, Math.max(0, Number(line.paidAmount) || 0));
       totalBudget += eff;
       totalPayableNow += payableNow;
@@ -144,7 +165,7 @@ export const ProjectCostLinesSection: React.FC<ProjectCostLinesSectionProps> = (
       paidPct,
       remPct,
     };
-  }, [costLines, finance.paidPercent]);
+  }, [costLines, finance.paidPercent, effectiveAllProjects, project.id]);
 
   // Traffic Light for Project Margin & FOT (Green if FOT <= 45% and positive margin; Red if negative / cash gap)
   const trafficLight = useMemo(() => {
@@ -189,12 +210,29 @@ export const ProjectCostLinesSection: React.FC<ProjectCostLinesSectionProps> = (
     };
   }, [finance]);
 
+  const previewActiveProjectsInfo = useMemo(
+    () =>
+      getSalariedLineActiveProjectsInfo(
+        {
+          memberId: memberId || undefined,
+          assigneeName,
+          salaryMonth,
+        },
+        effectiveAllProjects,
+        project.id
+      ),
+    [memberId, assigneeName, salaryMonth, effectiveAllProjects, project.id]
+  );
+
   const previewSalaryBudget = useMemo(() => {
     const s = Math.max(0, Number(monthlySalary) || 0);
+    if (salaryUnit === 'active_projects') {
+      return Math.round(s / Math.max(1, previewActiveProjectsInfo.count));
+    }
     const w = Math.max(0, Number(workedUnits) || 0);
     const c = Math.max(1, Number(monthlyCapacityUnits) || 22);
     return Math.round(s * (w / c));
-  }, [monthlySalary, workedUnits, monthlyCapacityUnits]);
+  }, [monthlySalary, salaryUnit, previewActiveProjectsInfo.count, workedUnits, monthlyCapacityUnits]);
 
   const previewFormBudget = useMemo(() => {
     return payMode === 'salary'
@@ -222,7 +260,8 @@ export const ProjectCostLinesSection: React.FC<ProjectCostLinesSectionProps> = (
     setPayableNowAmount('');
     setPlannedPeriodLabel('');
     setMonthlySalary(String(salariedTeam[0]?.monthlySalary || 95000));
-    setSalaryUnit('days');
+    setSalaryUnit('active_projects');
+    setSalaryMonth(getCurrentMonthIso());
     setWorkedUnits('5');
     setMonthlyCapacityUnits('22');
     setNote('');
@@ -245,7 +284,8 @@ export const ProjectCostLinesSection: React.FC<ProjectCostLinesSectionProps> = (
     );
     setPlannedPeriodLabel(line.plannedPeriodLabel || '');
     setMonthlySalary(String(line.monthlySalary || 95000));
-    setSalaryUnit(line.salaryUnit || 'days');
+    setSalaryUnit(line.salaryUnit || 'active_projects');
+    setSalaryMonth(line.salaryMonth || getCurrentMonthIso());
     setWorkedUnits(String(line.workedUnits || 0));
     setMonthlyCapacityUnits(
       String(line.monthlyCapacityUnits || (line.salaryUnit === 'sqm' ? 150 : 22))
@@ -275,14 +315,9 @@ export const ProjectCostLinesSection: React.FC<ProjectCostLinesSectionProps> = (
     if (m.paymentType === 'salary' && m.monthlySalary > 0) {
       setMonthlySalary(String(m.monthlySalary));
       if (payMode === 'salary') {
-        if (m.allocationBasis === 'area') {
-          setSalaryUnit('sqm');
-          setWorkedUnits(String(project.areaSqm || 50));
-          setMonthlyCapacityUnits('200');
-        } else {
-          setSalaryUnit('days');
-          setWorkedUnits('5');
-          setMonthlyCapacityUnits('22');
+        setSalaryUnit('active_projects');
+        if (!salaryMonth) {
+          setSalaryMonth(getCurrentMonthIso());
         }
       }
     } else if (payMode === 'piecework' && m.pieceworkRate > 0 && (!budgetAmount || budgetAmount === '40000')) {
@@ -321,12 +356,20 @@ export const ProjectCostLinesSection: React.FC<ProjectCostLinesSectionProps> = (
       ...(parsedPayableNow !== undefined ? { payableNowAmount: parsedPayableNow } : {}),
       plannedPeriodLabel: plannedPeriodLabel.trim() || undefined,
       ...(isSalary
-        ? {
-            monthlySalary: Math.max(0, Number(monthlySalary) || 0),
-            salaryUnit,
-            workedUnits: Math.max(0, Number(workedUnits) || 0),
-            monthlyCapacityUnits: Math.max(1, Number(monthlyCapacityUnits) || 22),
-          }
+        ? salaryUnit === 'active_projects'
+          ? {
+              monthlySalary: Math.max(0, Number(monthlySalary) || 0),
+              salaryUnit: 'active_projects' as const,
+              salaryMonth: salaryMonth || getCurrentMonthIso(),
+              workedUnits: 1,
+              monthlyCapacityUnits: Math.max(1, previewActiveProjectsInfo.count),
+            }
+          : {
+              monthlySalary: Math.max(0, Number(monthlySalary) || 0),
+              salaryUnit,
+              workedUnits: Math.max(0, Number(workedUnits) || 0),
+              monthlyCapacityUnits: Math.max(1, Number(monthlyCapacityUnits) || 22),
+            }
         : {}),
       note: note.trim() || undefined,
     };
@@ -351,7 +394,7 @@ export const ProjectCostLinesSection: React.FC<ProjectCostLinesSectionProps> = (
   };
 
   const handleMarkFullyPaid = (line: ProjectCostLine) => {
-    const eff = getCostLineEffectiveBudget(line);
+    const eff = getCostLineEffectiveBudget(line, effectiveAllProjects, project.id);
     const nextPaid = line.paidAmount >= eff ? 0 : eff;
     onUpdateProject({
       ...project,
@@ -544,11 +587,17 @@ export const ProjectCostLinesSection: React.FC<ProjectCostLinesSectionProps> = (
               </label>
               <select
                 value={payMode}
-                onChange={(e) => setPayMode(e.target.value as CostLinePayMode)}
+                onChange={(e) => {
+                  const nextMode = e.target.value as CostLinePayMode;
+                  setPayMode(nextMode);
+                  if (nextMode === 'salary' && !editingId) {
+                    setSalaryUnit('active_projects');
+                  }
+                }}
                 className="h-9 w-full border border-[#0A0A0A] bg-white px-2.5 text-xs text-[#0A0A0A] focus:outline-none"
               >
                 <option value="piecework">Сдельная / фикс за роль</option>
-                <option value="salary">Окладник (доля по м² или дням)</option>
+                <option value="salary">Окладник (авто по активным объектам за месяц)</option>
                 <option value="overhead">Накладные (бензин, печать)</option>
               </select>
             </div>
@@ -579,7 +628,7 @@ export const ProjectCostLinesSection: React.FC<ProjectCostLinesSectionProps> = (
                 <input
                   type="number"
                   min="0"
-                  step="500"
+                  step="any"
                   required
                   value={budgetAmount}
                   onChange={(e) => setBudgetAmount(e.target.value)}
@@ -617,7 +666,7 @@ export const ProjectCostLinesSection: React.FC<ProjectCostLinesSectionProps> = (
                   <input
                     type="number"
                     min="0"
-                    step="1000"
+                    step="any"
                     required
                     value={monthlySalary}
                     onChange={(e) => setMonthlySalary(e.target.value)}
@@ -626,52 +675,86 @@ export const ProjectCostLinesSection: React.FC<ProjectCostLinesSectionProps> = (
                 </div>
                 <div>
                   <label className="mb-1 block text-[11px] font-medium text-[#525252]">
-                    База списания оклада
+                    Расчёт доли оклада
                   </label>
                   <select
                     value={salaryUnit}
                     onChange={(e) => {
                       const next = e.target.value as SalaryAllocationUnit;
                       setSalaryUnit(next);
-                      setMonthlyCapacityUnits(next === 'days' ? '22' : '200');
-                      if (next === 'sqm' && project.areaSqm > 0) {
-                        setWorkedUnits(String(project.areaSqm));
+                      if (next === 'days') {
+                        setMonthlyCapacityUnits('22');
+                      } else if (next === 'sqm') {
+                        setMonthlyCapacityUnits('200');
+                        if (project.areaSqm > 0) {
+                          setWorkedUnits(String(project.areaSqm));
+                        }
                       }
                     }}
                     className="h-9 w-full border border-[#0A0A0A] bg-white px-2.5 text-xs text-[#0A0A0A]"
                   >
-                    <option value="days">По рабочим дням</option>
-                    <option value="sqm">По отработанным м²</option>
+                    <option value="active_projects">Авто по активным объектам за месяц</option>
+                    <option value="days">Вручную по рабочим дням</option>
+                    <option value="sqm">Вручную по отработанным м²</option>
                   </select>
                 </div>
-                <div>
-                  <label className="mb-1 block text-[11px] font-medium text-[#525252]">
-                    Отработано на объекте ({salaryUnit === 'days' ? 'дней' : 'м²'})
-                  </label>
-                  <input
-                    type="number"
-                    min="0"
-                    step="0.5"
-                    required
-                    value={workedUnits}
-                    onChange={(e) => setWorkedUnits(e.target.value)}
-                    className="h-9 w-full border border-[#0A0A0A] bg-white px-3 font-mono text-xs tabular-nums text-[#0A0A0A]"
-                  />
-                </div>
-                <div>
-                  <label className="mb-1 block text-[11px] font-medium text-[#525252]">
-                    Месячная норма ({salaryUnit === 'days' ? 'дн./мес' : 'м²/мес'})
-                  </label>
-                  <input
-                    type="number"
-                    min="1"
-                    step="1"
-                    required
-                    value={monthlyCapacityUnits}
-                    onChange={(e) => setMonthlyCapacityUnits(e.target.value)}
-                    className="h-9 w-full border border-[#0A0A0A] bg-white px-3 font-mono text-xs tabular-nums text-[#0A0A0A]"
-                  />
-                </div>
+
+                {salaryUnit === 'active_projects' ? (
+                  <div className="sm:col-span-2">
+                    <label className="mb-1 block text-[11px] font-medium text-[#525252]">
+                      Месяц расчёта (оклад делится на активные объекты сотрудника)
+                    </label>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <input
+                        type="month"
+                        required
+                        value={salaryMonth}
+                        onChange={(e) => setSalaryMonth(e.target.value || getCurrentMonthIso())}
+                        className="h-9 border border-[#0A0A0A] bg-white px-2.5 font-mono text-xs text-[#0A0A0A]"
+                      />
+                      <span className="text-[11px] text-[#525252]">
+                        Активных объектов:{' '}
+                        <strong className="font-mono text-[#0A0A0A]">
+                          {previewActiveProjectsInfo.count}
+                        </strong>
+                        {previewActiveProjectsInfo.projectNames.length > 0
+                          ? ` (${previewActiveProjectsInfo.projectNames.join(', ')})`
+                          : ''}
+                      </span>
+                    </div>
+                  </div>
+                ) : (
+                  <>
+                    <div>
+                      <label className="mb-1 block text-[11px] font-medium text-[#525252]">
+                        Отработано на объекте ({salaryUnit === 'days' ? 'дней' : 'м²'})
+                      </label>
+                      <input
+                        type="number"
+                        min="0"
+                        step="any"
+                        required
+                        value={workedUnits}
+                        onChange={(e) => setWorkedUnits(e.target.value)}
+                        className="h-9 w-full border border-[#0A0A0A] bg-white px-3 font-mono text-xs tabular-nums text-[#0A0A0A]"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-[11px] font-medium text-[#525252]">
+                        Месячная норма ({salaryUnit === 'days' ? 'дн./мес' : 'м²/мес'})
+                      </label>
+                      <input
+                        type="number"
+                        min="1"
+                        step="any"
+                        required
+                        value={monthlyCapacityUnits}
+                        onChange={(e) => setMonthlyCapacityUnits(e.target.value)}
+                        className="h-9 w-full border border-[#0A0A0A] bg-white px-3 font-mono text-xs tabular-nums text-[#0A0A0A]"
+                      />
+                    </div>
+                  </>
+                )}
               </>
             )}
 
@@ -682,7 +765,7 @@ export const ProjectCostLinesSection: React.FC<ProjectCostLinesSectionProps> = (
               <input
                 type="number"
                 min="0"
-                step="500"
+                step="any"
                 value={payableNowAmount}
                 onChange={(e) => setPayableNowAmount(e.target.value)}
                 placeholder={`Авто (${finance.paidPercent}%): ${previewAutoPayableNow}`}
@@ -713,7 +796,7 @@ export const ProjectCostLinesSection: React.FC<ProjectCostLinesSectionProps> = (
               <input
                 type="number"
                 min="0"
-                step="500"
+                step="any"
                 value={paidAmount}
                 onChange={(e) => {
                   const nextVal = e.target.value;
@@ -752,16 +835,59 @@ export const ProjectCostLinesSection: React.FC<ProjectCostLinesSectionProps> = (
             </div>
           </div>
 
+          {role === 'Замерщик' &&
+            (measurementFeeInfo.hasKpMeasurement ||
+              measurementFeeInfo.hasExistingMeasurerCostLine) && (
+              <div className="mt-3 flex items-start gap-2.5 border border-[#D97706] bg-[#FFFBEB] px-3.5 py-2.5 text-xs text-[#92400E]">
+                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[#D97706]" />
+                <div className="space-y-0.5 leading-snug">
+                  <div className="font-semibold text-[#78350F]">
+                    Подсказка: по этому объекту уже учтены замеры
+                  </div>
+                  <div>
+                    {measurementFeeInfo.hasKpMeasurement && (
+                      <span>
+                        В КП уже учтена сумма замеров{' '}
+                        <strong className="font-mono">
+                          {formatCurrency(measurementFeeInfo.kpMeasurementAmount)}
+                        </strong>{' '}
+                        ({measurementFeeInfo.kpSourceLabel}).{' '}
+                      </span>
+                    )}
+                    {measurementFeeInfo.hasExistingMeasurerCostLine && (
+                      <span>
+                        В затратах объекта уже есть строка «Замерщик» на{' '}
+                        <strong className="font-mono">
+                          {formatCurrency(measurementFeeInfo.existingMeasurerCostAmount)}
+                        </strong>
+                        .{' '}
+                      </span>
+                    )}
+                    Проверьте сумму, чтобы не задвоить учёт замеров.
+                  </div>
+                </div>
+              </div>
+            )}
+
           {payMode === 'salary' && (
             <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border border-[#0A0A0A] bg-white px-3.5 py-2.5 text-xs">
-              <span className="text-[#525252]">
-                Авто-списание доли оклада в себестоимость объекта:{' '}
-                <span className="font-mono text-[#0A0A0A]">
-                  {formatCurrency(Number(monthlySalary) || 0)} × ({workedUnits || 0} /{' '}
-                  {monthlyCapacityUnits || 22}{' '}
-                  {salaryUnit === 'days' ? 'дн.' : 'м²'})
+              {salaryUnit === 'active_projects' ? (
+                <span className="text-[#525252]">
+                  Авто-расчёт по активным объектам за {formatMonthLabel(previewActiveProjectsInfo.monthIso)}:{' '}
+                  <span className="font-mono text-[#0A0A0A]">
+                    {formatCurrency(Number(monthlySalary) || 0)} ÷ {previewActiveProjectsInfo.count} актив. об.
+                  </span>
                 </span>
-              </span>
+              ) : (
+                <span className="text-[#525252]">
+                  Авто-списание доли оклада в себестоимость объекта:{' '}
+                  <span className="font-mono text-[#0A0A0A]">
+                    {formatCurrency(Number(monthlySalary) || 0)} × ({workedUnits || 0} /{' '}
+                    {monthlyCapacityUnits || 22}{' '}
+                    {salaryUnit === 'days' ? 'дн.' : 'м²'})
+                  </span>
+                </span>
+              )}
               <span className="font-mono text-sm font-bold tabular-nums text-[#0A0A0A]">
                 = {formatCurrency(previewSalaryBudget)}
               </span>
@@ -813,8 +939,17 @@ export const ProjectCostLinesSection: React.FC<ProjectCostLinesSectionProps> = (
               </tr>
             ) : (
               costLines.map((line) => {
-                const effBudget = getCostLineEffectiveBudget(line);
-                const payableNow = getCostLineEffectivePayableNow(line, finance.paidPercent);
+                const effBudget = getCostLineEffectiveBudget(line, effectiveAllProjects, project.id);
+                const payableNow = getCostLineEffectivePayableNow(
+                  line,
+                  finance.paidPercent,
+                  effectiveAllProjects,
+                  project.id
+                );
+                const activeSalaryInfo =
+                  line.payMode === 'salary' && line.salaryUnit === 'active_projects'
+                    ? getSalariedLineActiveProjectsInfo(line, effectiveAllProjects, project.id)
+                    : null;
                 const paid = Math.min(effBudget, Math.max(0, Number(line.paidAmount) || 0));
                 const remaining = Math.max(0, effBudget - paid);
                 const paidPct = effBudget > 0 ? Math.round((paid / effBudget) * 100) : 100;
@@ -869,12 +1004,26 @@ export const ProjectCostLinesSection: React.FC<ProjectCostLinesSectionProps> = (
                       {line.payMode === 'salary' ? (
                         <div>
                           <div className="font-semibold text-[#0A0A0A]">Окладник</div>
-                          <div className="font-mono text-[10px] tabular-nums">
-                            {formatNumber(line.workedUnits || 0)} /{' '}
-                            {formatNumber(line.monthlyCapacityUnits || 22)}{' '}
-                            {line.salaryUnit === 'sqm' ? 'м²' : 'дн.'} от{' '}
-                            {formatCurrency(line.monthlySalary || 0)}
-                          </div>
+                          {activeSalaryInfo ? (
+                            <div
+                              className="font-mono text-[10px] tabular-nums"
+                              title={
+                                activeSalaryInfo.projectNames.length > 0
+                                  ? `Активные объекты за ${formatMonthLabel(activeSalaryInfo.monthIso)}: ${activeSalaryInfo.projectNames.join(', ')}`
+                                  : undefined
+                              }
+                            >
+                              {formatCurrency(line.monthlySalary || 0)} ÷ {activeSalaryInfo.count}{' '}
+                              актив. об. ({formatMonthLabel(activeSalaryInfo.monthIso)})
+                            </div>
+                          ) : (
+                            <div className="font-mono text-[10px] tabular-nums">
+                              {formatNumber(line.workedUnits || 0)} /{' '}
+                              {formatNumber(line.monthlyCapacityUnits || 22)}{' '}
+                              {line.salaryUnit === 'sqm' ? 'м²' : 'дн.'} от{' '}
+                              {formatCurrency(line.monthlySalary || 0)}
+                            </div>
+                          )}
                         </div>
                       ) : line.payMode === 'overhead' ? (
                         <span className="font-medium text-[#525252]">Накладные</span>

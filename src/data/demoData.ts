@@ -80,6 +80,17 @@ export const DEFAULT_TEAM: TeamMember[] = [
     pieceworkRate: 0,
     pieceworkUnit: 'этап',
   },
+  {
+    id: 'tm_assistant_vedomost',
+    roleTitle: 'Ассистент и ведомость',
+    code: 'АСВ',
+    costGroup: 'Ассистент и ведомость',
+    paymentType: 'piecework',
+    monthlySalary: 0,
+    allocationBasis: 'area',
+    pieceworkRate: 0,
+    pieceworkUnit: 'этап',
+  },
 ];
 
 function getRelativeDate(offsetDays: number): string {

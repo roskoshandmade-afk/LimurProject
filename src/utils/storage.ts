@@ -51,6 +51,7 @@ const VALID_COST_GROUPS: Array<Exclude<CostRoleGroup, 'Печать и логи�
   'Чертёжник',
   'Замеры',
   'Комплектатор',
+  'Ассистент и ведомость',
   'Руководитель проекта',
   'Прочие роли',
 ];
@@ -60,6 +61,7 @@ const VALID_PROJECT_COST_ROLES: ProjectCostRole[] = [
   'Чертёжник',
   'Замерщик',
   'Комплектатор',
+  'Ассистент и ведомость',
   'Бензин и печать альбомов',
 ];
 const VALID_EXPENSE_CATEGORIES: ExpenseCategory[] = [
@@ -142,7 +144,14 @@ function sanitizeCostLine(raw: unknown, idx: number): ProjectCostLine | null {
       typeof r.plannedPeriodLabel === 'string' ? r.plannedPeriodLabel : undefined,
     monthlySalary:
       r.monthlySalary !== undefined ? Math.max(0, safeNum(r.monthlySalary, 0)) : undefined,
-    salaryUnit: r.salaryUnit === 'sqm' || r.salaryUnit === 'days' ? r.salaryUnit : undefined,
+    salaryUnit:
+      r.salaryUnit === 'active_projects' || r.salaryUnit === 'sqm' || r.salaryUnit === 'days'
+        ? r.salaryUnit
+        : undefined,
+    salaryMonth:
+      typeof r.salaryMonth === 'string' && /^\d{4}-\d{2}$/.test(r.salaryMonth.trim())
+        ? r.salaryMonth.trim()
+        : undefined,
     workedUnits: r.workedUnits !== undefined ? Math.max(0, safeNum(r.workedUnits, 0)) : undefined,
     monthlyCapacityUnits:
       r.monthlyCapacityUnits !== undefined
@@ -291,6 +300,7 @@ function sanitizeStudioExpense(raw: unknown, idx: number): StudioExpense | null 
     category,
     title: safeStr(r.title) || category,
     amount: Math.max(0, safeNum(r.amount, 0)),
+    memberId: typeof r.memberId === 'string' && r.memberId.trim() ? r.memberId.trim() : undefined,
     comment: typeof r.comment === 'string' && r.comment.trim() ? r.comment : undefined,
   };
 }

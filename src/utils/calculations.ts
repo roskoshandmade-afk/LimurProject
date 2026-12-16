@@ -118,6 +118,8 @@ export function mapCostRoleToGroup(role: ProjectCostRole): CostRoleGroup {
       return 'Замеры';
     case 'Комплектатор':
       return 'Комплектатор';
+    case 'Ассистент и ведомость':
+      return 'Ассистент и ведомость';
     case 'Бензин и печать альбомов':
       return 'Печать и логистика';
     default:
@@ -125,14 +127,177 @@ export function mapCostRoleToGroup(role: ProjectCostRole): CostRoleGroup {
   }
 }
 
+export interface SalariedActiveProjectsInfo {
+  count: number;
+  projectNames: string[];
+  monthIso: string;
+}
+
+/**
+ * Counts how many active projects a salaried employee works on in the selected month
+ * so that their monthly salary is divided evenly across parallel projects instead of being duplicated.
+ */
+export function getSalariedLineActiveProjectsInfo(
+  line: Pick<ProjectCostLine, 'memberId' | 'assigneeName' | 'salaryMonth'>,
+  allProjects?: Project[],
+  currentProjectId?: string
+): SalariedActiveProjectsInfo {
+  const monthIso =
+    typeof line.salaryMonth === 'string' && /^\d{4}-\d{2}$/.test(line.salaryMonth.trim())
+      ? line.salaryMonth.trim()
+      : getCurrentMonthIso();
+
+  const safeProjects = Array.isArray(allProjects) ? allProjects : [];
+  if (safeProjects.length === 0) {
+    return { count: 1, projectNames: [], monthIso };
+  }
+
+  const targetMemberId = (line.memberId || '').trim();
+  const targetAssigneeNorm = normalizeSpecialistKey(line.assigneeName);
+
+  const matchedIds = new Set<string>();
+  const matchedNames: string[] = [];
+
+  for (const p of safeProjects) {
+    if (!p) continue;
+    const isCurrent = Boolean(currentProjectId && p.id === currentProjectId);
+
+    if (isCurrent) {
+      if (!matchedIds.has(p.id)) {
+        matchedIds.add(p.id);
+        matchedNames.push(p.name || 'Текущий объект');
+      }
+      continue;
+    }
+
+    if (p.status !== 'В работе') continue;
+    if (p.startDate && p.startDate.length >= 7 && p.startDate.slice(0, 7) > monthIso) {
+      continue;
+    }
+
+    const pLines = Array.isArray(p.costLines) ? p.costLines : [];
+    const matchingLines = pLines.filter((cl) => {
+      if (!cl || cl.payMode === 'overhead' || cl.role === 'Бензин и печать альбомов') return false;
+      if (targetMemberId && cl.memberId && cl.memberId === targetMemberId) return true;
+      if (targetAssigneeNorm) {
+        const clNorm = normalizeSpecialistKey(cl.assigneeName);
+        if (clNorm && clNorm === targetAssigneeNorm) return true;
+      }
+      return false;
+    });
+
+    let participates = false;
+    if (matchingLines.length > 0) {
+      // If the project has explicit active_projects salary lines for this person, check month match
+      const hasMatchingMonthOrNonMonthScoped = matchingLines.some((cl) => {
+        if (cl.payMode === 'salary' && cl.salaryUnit === 'active_projects' && cl.salaryMonth) {
+          return cl.salaryMonth === monthIso;
+        }
+        return true;
+      });
+      participates = hasMatchingMonthOrNonMonthScoped;
+    } else if (targetMemberId && Array.isArray(p.teamIds) && p.teamIds.includes(targetMemberId)) {
+      participates = true;
+    }
+
+    if (participates && !matchedIds.has(p.id)) {
+      matchedIds.add(p.id);
+      matchedNames.push(p.name || 'Объект');
+    }
+  }
+
+  return {
+    count: Math.max(1, matchedIds.size),
+    projectNames: matchedNames,
+    monthIso,
+  };
+}
+
+export interface ProjectMeasurementFeeInfo {
+  hasKpMeasurement: boolean;
+  kpMeasurementAmount: number;
+  kpSourceLabel: string;
+  hasExistingMeasurerCostLine: boolean;
+  existingMeasurerCostAmount: number;
+}
+
+/**
+ * Checks whether a project already accounts for measurements from its KP
+ * (either via a payment stage mentioning «Замер» or via separateMeasurementFee)
+ * and whether a «Замерщик» cost line already exists.
+ */
+export function getProjectMeasurementFeeInfo(
+  project: Project | null | undefined,
+  excludeCostLineId?: string | null
+): ProjectMeasurementFeeInfo {
+  if (!project) {
+    return {
+      hasKpMeasurement: false,
+      kpMeasurementAmount: 0,
+      kpSourceLabel: '',
+      hasExistingMeasurerCostLine: false,
+      existingMeasurerCostAmount: 0,
+    };
+  }
+
+  const paymentStages = Array.isArray(project.paymentStages) ? project.paymentStages : [];
+  const measurementStage = paymentStages.find(
+    (ps) => ps && /замер/i.test(ps.title || '') && (Number(ps.amount) || 0) > 0
+  );
+
+  let hasKpMeasurement = false;
+  let kpMeasurementAmount = 0;
+  let kpSourceLabel = '';
+
+  if (measurementStage) {
+    hasKpMeasurement = true;
+    kpMeasurementAmount = Math.max(0, Number(measurementStage.amount) || 0);
+    kpSourceLabel = `этап КП «${measurementStage.title}»`;
+  } else if (project.separateMeasurementFee && (Number(project.measurementFeeAmount) || 0) > 0) {
+    hasKpMeasurement = true;
+    kpMeasurementAmount = Math.max(0, Number(project.measurementFeeAmount) || 0);
+    kpSourceLabel = 'отдельный платёж за замеры в КП';
+  }
+
+  const costLines = Array.isArray(project.costLines) ? project.costLines : [];
+  const existingMeasurerLines = costLines.filter(
+    (cl) => cl && cl.role === 'Замерщик' && cl.id !== excludeCostLineId
+  );
+  const existingMeasurerCostAmount = existingMeasurerLines.reduce(
+    (acc, cl) => acc + Math.max(0, Number(cl.budgetAmount) || 0),
+    0
+  );
+
+  return {
+    hasKpMeasurement,
+    kpMeasurementAmount,
+    kpSourceLabel,
+    hasExistingMeasurerCostLine: existingMeasurerLines.length > 0,
+    existingMeasurerCostAmount,
+  };
+}
+
 /**
  * Computes effective budget amount for a single ProjectCostLine.
- * For salaried staff (payMode === 'salary'), automatically computes:
- *   monthlySalary * (workedUnits / monthlyCapacityUnits)
+ * For salaried staff (payMode === 'salary'):
+ * - 'active_projects': monthlySalary / activeProjectsInMonth (prevents duplicating salary across parallel projects)
+ * - 'days' / 'sqm': monthlySalary * (workedUnits / monthlyCapacityUnits)
  */
-export function getCostLineEffectiveBudget(line: ProjectCostLine): number {
+export function getCostLineEffectiveBudget(
+  line: ProjectCostLine,
+  allProjects?: Project[],
+  currentProjectId?: string
+): number {
   if (line.payMode === 'salary') {
     const salary = Math.max(0, Number(line.monthlySalary) || 0);
+    if (line.salaryUnit === 'active_projects') {
+      if (Array.isArray(allProjects) && allProjects.length > 0) {
+        const { count } = getSalariedLineActiveProjectsInfo(line, allProjects, currentProjectId);
+        return Math.round(salary / Math.max(1, count));
+      }
+      const fallbackCount = Math.max(1, Number(line.monthlyCapacityUnits) || 1);
+      return Math.round(salary / fallbackCount);
+    }
     const worked = Math.max(0, Number(line.workedUnits) || 0);
     const capacity = Math.max(1, Number(line.monthlyCapacityUnits) || 22);
     return Math.round(salary * (worked / capacity));
@@ -140,8 +305,13 @@ export function getCostLineEffectiveBudget(line: ProjectCostLine): number {
   return Math.max(0, Number(line.budgetAmount) || 0);
 }
 
-export function getCostLineEffectivePayableNow(line: ProjectCostLine, projectPaidPercent = 0): number {
-  const effBudget = getCostLineEffectiveBudget(line);
+export function getCostLineEffectivePayableNow(
+  line: ProjectCostLine,
+  projectPaidPercent = 0,
+  allProjects?: Project[],
+  currentProjectId?: string
+): number {
+  const effBudget = getCostLineEffectiveBudget(line, allProjects, currentProjectId);
   const paid = Math.min(effBudget, Math.max(0, Number(line.paidAmount) || 0));
   if (
     typeof line.payableNowAmount === 'number' &&
@@ -248,7 +418,9 @@ export function calculateProjectFinance(data: AppData, project: Project): Projec
     const amt = Number(wl.pieceworkAmount) || 0;
     if (amt > 0) {
       pieceworkTotal += amt;
-      const group: CostRoleGroup = member?.costGroup || 'Прочие роли';
+      const group: CostRoleGroup =
+        member?.costGroup ||
+        (wl.memberId === 'tm_assistant_vedomost' ? 'Ассистент и ведомость' : 'Прочие роли');
       groupTotals.set(group, (groupTotals.get(group) || 0) + amt);
     }
   }
@@ -267,11 +439,12 @@ export function calculateProjectFinance(data: AppData, project: Project): Projec
   // 4. Project-level Cost Lines (Команда и затраты объекта: совмещение ролей, сдельщики, окладники, накладные)
   let costLinesPaidTotal = 0;
   let costLinesPayableNowTotal = 0;
+  const allProjects = Array.isArray(data?.projects) ? data.projects : [project];
   const costLines = Array.isArray(project.costLines) ? project.costLines : [];
   for (const line of costLines) {
-    const effBudget = getCostLineEffectiveBudget(line);
+    const effBudget = getCostLineEffectiveBudget(line, allProjects, project.id);
     const paid = Math.min(effBudget, Math.max(0, Number(line.paidAmount) || 0));
-    const payableNow = getCostLineEffectivePayableNow(line, paidPercent);
+    const payableNow = getCostLineEffectivePayableNow(line, paidPercent, allProjects, project.id);
     costLinesPaidTotal += paid;
     costLinesPayableNowTotal += payableNow;
 
@@ -316,6 +489,7 @@ export function calculateProjectFinance(data: AppData, project: Project): Projec
     'Чертёжник',
     'Замеры',
     'Комплектатор',
+    'Ассистент и ведомость',
     'Руководитель проекта',
     'Печать и логистика',
     'Прочие роли',
@@ -375,6 +549,7 @@ const DEFAULT_CATEGORY_WEIGHTS: Record<CostRoleGroup, number> = {
   Чертёжник: 0.24,
   Замеры: 0.06,
   Комплектатор: 0.0,
+  'Ассистент и ведомость': 0.0,
   'Печать и логистика': 0.08,
   'Руководитель проекта': 0,
   'Прочие роли': 0,
@@ -394,6 +569,7 @@ export function getPlannedCategoryBudgets(
     Чертёжник: 0,
     Замеры: 0,
     Комплектатор: 0,
+    'Ассистент и ведомость': 0,
     'Руководитель проекта': 0,
     'Печать и логистика': 0,
     'Прочие роли': 0,
@@ -503,7 +679,7 @@ export function calculateStudioCashAndMonthlyLedger(
     const costLines = Array.isArray(project.costLines) ? project.costLines : [];
     for (const line of costLines) {
       if (!line) continue;
-      const effBudget = getCostLineEffectiveBudget(line);
+      const effBudget = getCostLineEffectiveBudget(line, projects, project.id);
       const paid = Math.min(effBudget, Math.max(0, Number(line.paidAmount) || 0));
       if (paid <= 0) continue;
       const explicitDate = (line.paidDate || '').trim();
@@ -554,6 +730,9 @@ export function calculateStudioCashAndMonthlyLedger(
     const effectiveDate = explicitDate || (wl.month ? `${wl.month}-01` : '');
     const projectName = projectMap.get(wl.projectId)?.name || 'Объект';
     const member = memberMap.get(wl.memberId);
+    const memberTitle =
+      member?.roleTitle ||
+      (wl.memberId === 'tm_assistant_vedomost' ? 'Ассистент и ведомость' : 'Сотрудник');
     entries.push({
       id: `wl_${wl.id}`,
       date: effectiveDate,
@@ -561,7 +740,7 @@ export function calculateStudioCashAndMonthlyLedger(
       direction: 'credit',
       sourceType: 'worklog_piecework',
       category: 'Сдельная (журнал)',
-      title: `${projectName} · ${member?.roleTitle || 'Сотрудник'}`,
+      title: `${projectName} · ${memberTitle}`,
       subtitle: wl.comment || undefined,
       projectId: wl.projectId,
       amount,
@@ -573,14 +752,21 @@ export function calculateStudioCashAndMonthlyLedger(
     if (!se) continue;
     const amount = Math.max(0, Number(se.amount) || 0);
     if (amount <= 0) continue;
+    const linkedMember = se.memberId ? memberMap.get(se.memberId) : undefined;
+    const titleStr = (se.title || '').trim() || se.category || 'Расход студии';
+    const memberTag =
+      linkedMember && !titleStr.toLowerCase().includes(linkedMember.roleTitle.toLowerCase())
+        ? `Сотрудник: ${linkedMember.roleTitle}`
+        : '';
+    const subtitleParts = [memberTag, (se.comment || '').trim()].filter(Boolean);
     entries.push({
       id: `se_${se.id}`,
       date: (se.date || '').trim(),
       direction: 'credit',
       sourceType: 'studio_expense',
       category: se.category || 'Прочие расходы студии',
-      title: (se.title || '').trim() || se.category || 'Расход студии',
-      subtitle: (se.comment || '').trim() || undefined,
+      title: titleStr,
+      subtitle: subtitleParts.length > 0 ? subtitleParts.join(' · ') : undefined,
       amount,
     });
   }
@@ -918,6 +1104,7 @@ export function calculateStudioPulse(data: AppData): StudioPulseSummary {
     'Чертёжник',
     'Замеры',
     'Комплектатор',
+    'Ассистент и ведомость',
     'Руководитель проекта',
     'Печать и логистика',
     'Прочие роли',
@@ -1219,7 +1406,7 @@ export function calculateTeamWorkloadSummary(
 
       for (const l of memberLines) {
         matchedCostLineIds.add(l.id);
-        const effBudget = getCostLineEffectiveBudget(l);
+        const effBudget = getCostLineEffectiveBudget(l, projects, p.id);
         const paid = Math.min(effBudget, Math.max(0, Number(l.paidAmount) || 0));
         projPlanned += effBudget;
         projPaid += paid;
@@ -1323,7 +1510,7 @@ export function calculateTeamWorkloadSummary(
       const key = normalizeSpecialistKey(line.assigneeName);
       if (!key) continue;
 
-      const effBudget = getCostLineEffectiveBudget(line);
+      const effBudget = getCostLineEffectiveBudget(line, projects, p.id);
       const paid = Math.min(effBudget, Math.max(0, Number(line.paidAmount) || 0));
 
       let bucket = unlinkedMap.get(key);
@@ -1415,7 +1602,7 @@ export function getSpecialistCrossProjectStats(
       if (!line || line.payMode === 'overhead' || line.role === 'Бензин и печать альбомов') {
         continue;
       }
-      const effBudget = getCostLineEffectiveBudget(line);
+      const effBudget = getCostLineEffectiveBudget(line, safeProjects, p.id);
       const keys: string[] = [];
       if (line.memberId) keys.push(`id:${line.memberId}`);
       const nameKey = normalizeSpecialistKey(line.assigneeName);

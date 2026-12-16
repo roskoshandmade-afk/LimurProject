@@ -690,7 +690,7 @@ export const ProposalBuilderView: React.FC<ProposalBuilderViewProps> = ({
     let overheadAmount = 0;
     for (const line of linkedProject.costLines) {
       if (!line) continue;
-      const eff = getCostLineEffectiveBudget(line);
+      const eff = getCostLineEffectiveBudget(line, safeProjects, linkedProject.id);
       if (line.payMode === 'overhead' || line.role === 'Бензин и печать альбомов') {
         overheadAmount += eff;
       } else {
@@ -702,7 +702,7 @@ export const ProposalBuilderView: React.FC<ProposalBuilderViewProps> = ({
       fotAmount: Math.round(fotAmount),
       overheadAmount: Math.round(overheadAmount),
     };
-  }, [linkedProject]);
+  }, [linkedProject, safeProjects]);
 
   const effectiveFotLimit =
     Number(linkedProject?.fotLimitPercent) || Number(defaultFotLimitPercent) || 45;
@@ -1690,7 +1690,7 @@ export const ProposalBuilderView: React.FC<ProposalBuilderViewProps> = ({
                         <input
                           type="number"
                           min={0}
-                          step={5000}
+                          step="any"
                           value={
                             activeForecastConfig.fotMode === 'amount'
                               ? activeForecastConfig.customFotAmount

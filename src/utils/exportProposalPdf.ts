@@ -478,6 +478,54 @@ export async function exportProposalPdf({
     y += totalGridH + 7;
   }
 
+  // 2.5. SECTION 01: СОСТАВ РАБОТ (Compact numbered list, hidden when empty)
+  const deliverables = Array.isArray(proposal.customDeliverables)
+    ? proposal.customDeliverables.map((d) => (d || '').trim()).filter(Boolean)
+    : [];
+
+  if (deliverables.length > 0) {
+    ensureSpace(22);
+    doc.setFont('ArchSans', 'bold');
+    doc.setFontSize(isMobile ? 9.5 : 9);
+    doc.setTextColor(10, 10, 10);
+    doc.text('01. СОСТАВ РАБОТ', marginX, y);
+
+    y += 2.2;
+    doc.setDrawColor(17, 24, 39);
+    doc.setLineWidth(0.45);
+    doc.line(marginX, y, marginX + contentW, y);
+    y += 3.2;
+
+    deliverables.forEach((item, idx) => {
+      const numStr = `${String(idx + 1).padStart(2, '0')}.`;
+      doc.setFont('ArchMono', 'bold');
+      doc.setFontSize(isMobile ? 7.3 : 7.8);
+      const numWidth = doc.getTextWidth(numStr) + 2;
+
+      doc.setFont('ArchSans', 'normal');
+      doc.setFontSize(isMobile ? 7.4 : 8);
+      const itemLines = doc.splitTextToSize(item, contentW - numWidth - 1.5) as string[];
+
+      const lineH = isMobile ? 3.7 : 4.0;
+      const itemBlockH = itemLines.length * lineH + 1.4;
+      ensureSpace(itemBlockH + 1);
+
+      doc.setFont('ArchMono', 'bold');
+      doc.setFontSize(isMobile ? 7.3 : 7.8);
+      doc.setTextColor(82, 82, 82);
+      doc.text(numStr, marginX, y + 3.1);
+
+      doc.setFont('ArchSans', 'normal');
+      doc.setFontSize(isMobile ? 7.4 : 8);
+      doc.setTextColor(10, 10, 10);
+      doc.text(itemLines, marginX + numWidth, y + 3.1);
+
+      y += itemBlockH + 1.1;
+    });
+
+    y += 4.5;
+  }
+
   // 3. SECTION 02: COST ESTIMATE & PAYMENT SCHEDULE
   ensureSpace(42);
   doc.setFont('ArchSans', 'bold');
@@ -756,48 +804,6 @@ export async function exportProposalPdf({
     doc.text(formatPdfCurrency(calc.finalTotal), payCols.amountRight, y + 5.5, { align: 'right' });
 
     y += 15;
-  }
-
-  // 3.5. SECTION: СОСТАВ РАБОТ / В ПРОЕКТ ВОЙДЕТ (Compact numbered list without extra badges)
-  const deliverables = Array.isArray(proposal.customDeliverables)
-    ? proposal.customDeliverables.map((d) => (d || '').trim()).filter(Boolean)
-    : [];
-
-  if (deliverables.length > 0) {
-    ensureSpace(20);
-    doc.setFont('ArchSans', 'bold');
-    doc.setFontSize(isMobile ? 9.5 : 9);
-    doc.setTextColor(10, 10, 10);
-    doc.text('СОСТАВ РАБОТ / В ПРОЕКТ ВОЙДЕТ', marginX, y);
-
-    y += 2.2;
-    doc.setDrawColor(17, 24, 39);
-    doc.setLineWidth(0.45);
-    doc.line(marginX, y, marginX + contentW, y);
-    y += 3.5;
-
-    deliverables.forEach((item, idx) => {
-      const numStr = `${String(idx + 1).padStart(2, '0')}.`;
-      doc.setFont('ArchMono', 'bold');
-      doc.setFontSize(isMobile ? 7.4 : 8);
-      doc.setTextColor(82, 82, 82);
-      const numWidth = doc.getTextWidth(numStr) + 2;
-
-      doc.setFont('ArchSans', 'normal');
-      doc.setFontSize(isMobile ? 7.4 : 8);
-      doc.setTextColor(10, 10, 10);
-      const itemLines = doc.splitTextToSize(item, contentW - numWidth - 2) as string[];
-
-      const itemBlockH = itemLines.length * (isMobile ? 3.8 : 4.2) + 2;
-      ensureSpace(itemBlockH);
-
-      doc.text(numStr, marginX, y + 3.2);
-      doc.text(itemLines, marginX + numWidth, y + 3.2);
-
-      y += itemBlockH + 1.5;
-    });
-
-    y += 4;
   }
 
   // 4. OUTSIDE PROJECT, WHAT YOU GET IN HAND, BONUS

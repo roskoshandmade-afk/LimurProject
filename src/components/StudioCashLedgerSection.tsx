@@ -96,9 +96,15 @@ export const StudioCashLedgerSection: React.FC<StudioCashLedgerSectionProps> = (
   const [editingExpId, setEditingExpId] = useState<string | null>(null);
   const [expDate, setExpDate] = useState(getTodayIso());
   const [expCategory, setExpCategory] = useState<StudioExpenseCategory>('Зарплаты (ЗП)');
+  const [expMemberId, setExpMemberId] = useState('');
   const [expTitle, setExpTitle] = useState('');
   const [expAmount, setExpAmount] = useState('');
   const [expComment, setExpComment] = useState('');
+
+  const teamMemberMap = useMemo(
+    () => new Map((Array.isArray(data.team) ? data.team : []).map((m) => [m.id, m])),
+    [data.team]
+  );
 
   const ledger = useMemo(
     () => calculateStudioCashAndMonthlyLedger(data, selectedMonth),
@@ -135,6 +141,7 @@ export const StudioCashLedgerSection: React.FC<StudioCashLedgerSectionProps> = (
     const today = getTodayIso();
     setExpDate(today.startsWith(selectedMonth) ? today : `${selectedMonth}-01`);
     setExpCategory('Зарплаты (ЗП)');
+    setExpMemberId('');
     setExpTitle('');
     setExpAmount('');
     setExpComment('');
@@ -146,11 +153,25 @@ export const StudioCashLedgerSection: React.FC<StudioCashLedgerSectionProps> = (
     setEditingExpId(item.id);
     setExpDate(item.date || getTodayIso());
     setExpCategory(item.category);
+    setExpMemberId(item.memberId || '');
     setExpTitle(item.title);
     setExpAmount(String(item.amount || ''));
     setExpComment(item.comment || '');
     setActivePanel('studio_expenses');
     setShowExpenseForm(true);
+  };
+
+  const handleExpMemberChange = (nextMemberId: string) => {
+    const prevMember = expMemberId ? teamMemberMap.get(expMemberId) : undefined;
+    setExpMemberId(nextMemberId);
+    const nextMember = nextMemberId ? teamMemberMap.get(nextMemberId) : undefined;
+    if (!nextMember) return;
+    if (!expTitle.trim() || (prevMember && expTitle.trim() === `ЗП: ${prevMember.roleTitle}`)) {
+      setExpTitle(`ЗП: ${nextMember.roleTitle}`);
+    }
+    if (!expAmount.trim() && nextMember.paymentType === 'salary' && nextMember.monthlySalary > 0) {
+      setExpAmount(String(nextMember.monthlySalary));
+    }
   };
 
   const submitStudioExpense = (e: React.FormEvent) => {
@@ -164,6 +185,8 @@ export const StudioCashLedgerSection: React.FC<StudioCashLedgerSectionProps> = (
       category: expCategory,
       title: expTitle.trim() || expCategory,
       amount: amountNum,
+      memberId:
+        expCategory === 'Зарплаты (ЗП)' && expMemberId ? expMemberId : undefined,
       comment: expComment.trim() || undefined,
     };
 
@@ -283,7 +306,7 @@ export const StudioCashLedgerSection: React.FC<StudioCashLedgerSectionProps> = (
             <form onSubmit={saveInitialCash} className="mt-2.5 flex items-center gap-1.5">
               <input
                 type="number"
-                step="1000"
+                step="any"
                 value={initialCashDraft}
                 onChange={(e) => setInitialCashDraft(e.target.value)}
                 autoFocus
@@ -581,7 +604,13 @@ export const StudioCashLedgerSection: React.FC<StudioCashLedgerSectionProps> = (
               </label>
               <select
                 value={expCategory}
-                onChange={(e) => setExpCategory(e.target.value as StudioExpenseCategory)}
+                onChange={(e) => {
+                  const nextCat = e.target.value as StudioExpenseCategory;
+                  setExpCategory(nextCat);
+                  if (nextCat !== 'Зарплаты (ЗП)') {
+                    setExpMemberId('');
+                  }
+                }}
                 className="h-10 w-full border border-[#0A0A0A] bg-white px-2.5 text-xs font-medium text-[#0A0A0A] focus:outline-none sm:h-9"
               >
                 {STUDIO_EXPENSE_CATEGORIES.map((cat) => (
@@ -591,6 +620,29 @@ export const StudioCashLedgerSection: React.FC<StudioCashLedgerSectionProps> = (
                 ))}
               </select>
             </div>
+
+            {expCategory === 'Зарплаты (ЗП)' && (data.team || []).length > 0 && (
+              <div>
+                <label className="mb-1 block text-[11px] font-medium text-[#525252]">
+                  Сотрудник из справочника (опц.)
+                </label>
+                <select
+                  value={expMemberId}
+                  onChange={(e) => handleExpMemberChange(e.target.value)}
+                  className="h-10 w-full border border-[#D4D4D4] bg-white px-2.5 text-xs text-[#0A0A0A] focus:border-[#0A0A0A] focus:outline-none sm:h-9"
+                >
+                  <option value="">Не выбран</option>
+                  {(data.team || []).map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.code} · {m.roleTitle}
+                      {m.paymentType === 'salary' && m.monthlySalary > 0
+                        ? ` (${formatCurrency(m.monthlySalary)}/мес)`
+                        : ''}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
 
             <div>
               <label className="mb-1 block text-[11px] font-medium text-[#525252]">
@@ -614,7 +666,7 @@ export const StudioCashLedgerSection: React.FC<StudioCashLedgerSectionProps> = (
                 type="number"
                 required
                 min="1"
-                step="100"
+                step="any"
                 value={expAmount}
                 onChange={(e) => setExpAmount(e.target.value)}
                 placeholder="0"
@@ -897,7 +949,9 @@ export const StudioCashLedgerSection: React.FC<StudioCashLedgerSectionProps> = (
               </div>
             ) : (
               <div className="divide-y divide-[#D4D4D4]">
-                {studioExpensesList.map((item) => (
+                {studioExpensesList.map((item) => {
+                  const linkedMember = item.memberId ? teamMemberMap.get(item.memberId) : undefined;
+                  return (
                   <div key={item.id} className="space-y-2 px-4 py-3">
                     <div className="flex items-start justify-between gap-2">
                       <div className="flex min-w-0 flex-wrap items-center gap-1.5">
@@ -918,6 +972,11 @@ export const StudioCashLedgerSection: React.FC<StudioCashLedgerSectionProps> = (
                         <div className="text-xs font-semibold leading-snug text-[#0A0A0A] break-words">
                           {item.title}
                         </div>
+                        {linkedMember && (
+                          <div className="mt-0.5 text-[11px] leading-snug text-[#525252] break-words">
+                            Сотрудник: {linkedMember.code} · {linkedMember.roleTitle}
+                          </div>
+                        )}
                         {item.comment && (
                           <div className="mt-0.5 text-[11px] leading-snug text-[#525252] break-words">
                             {item.comment}
@@ -945,7 +1004,8 @@ export const StudioCashLedgerSection: React.FC<StudioCashLedgerSectionProps> = (
                       </div>
                     </div>
                   </div>
-                ))}
+                  );
+                })}
               </div>
             )}
 
@@ -981,7 +1041,9 @@ export const StudioCashLedgerSection: React.FC<StudioCashLedgerSectionProps> = (
                     </td>
                   </tr>
                 ) : (
-                  studioExpensesList.map((item) => (
+                  studioExpensesList.map((item) => {
+                    const linkedMember = item.memberId ? teamMemberMap.get(item.memberId) : undefined;
+                    return (
                     <tr key={item.id} className="hover:bg-[#F4F4F4]">
                       <td className="px-5 py-3 font-mono tabular-nums text-[#525252] whitespace-nowrap">
                         {formatDate(item.date)}
@@ -993,6 +1055,11 @@ export const StudioCashLedgerSection: React.FC<StudioCashLedgerSectionProps> = (
                       </td>
                       <td className="px-4 py-3">
                         <div className="font-semibold text-[#0A0A0A]">{item.title}</div>
+                        {linkedMember && (
+                          <div className="mt-0.5 text-[11px] text-[#525252]">
+                            Сотрудник: {linkedMember.code} · {linkedMember.roleTitle}
+                          </div>
+                        )}
                         {item.comment && (
                           <div className="mt-0.5 text-[11px] text-[#525252]">{item.comment}</div>
                         )}
@@ -1021,7 +1088,8 @@ export const StudioCashLedgerSection: React.FC<StudioCashLedgerSectionProps> = (
                         </div>
                       </td>
                     </tr>
-                  ))
+                    );
+                  })
                 )}
               </tbody>
               {studioExpensesList.length > 0 && (
