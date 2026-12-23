@@ -385,7 +385,7 @@ export const ClientView: React.FC<ClientViewProps> = ({
                                 <span className="font-semibold text-[#0A0A0A]">{task.title}</span>
                                 <div className="flex items-center gap-2.5 text-[11px]">
                                   <span className="font-mono tabular-nums text-[#525252]">
-                                    {formatShortDate(task.planStart)} — {formatShortDate(task.planEnd)}
+                                    План: {task.planStart && task.planEnd ? `${formatShortDate(task.planStart)}–${formatShortDate(task.planEnd)}` : task.planStart ? formatShortDate(task.planStart) : '—'} · Факт: {task.actualStart && task.actualEnd ? `${formatShortDate(task.actualStart)}–${formatShortDate(task.actualEnd)}` : task.actualStart ? formatShortDate(task.actualStart) : 'уточняется'}
                                   </span>
                                   <span className="text-[#D4D4D4]">·</span>
                                   <span className={`font-semibold ${statusColor}`}>{statusText}</span>
