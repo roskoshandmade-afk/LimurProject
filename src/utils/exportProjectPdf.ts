@@ -1,3 +1,4 @@
+// Sync mark: plan-fact PDF & active KP button (2026-12-23)
 import { jsPDF } from 'jspdf';
 import liberationRegularUrl from '../assets/fonts/LiberationSans-Regular.ttf';
 import liberationBoldUrl from '../assets/fonts/LiberationSans-Bold.ttf';
