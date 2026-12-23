@@ -40,6 +40,7 @@ import {
   buildClientShareUrl,
   ClientSnapshot,
   copyToClipboard,
+  findProposalForProject,
   loadAppData,
   loadLastCloudSnapshot,
   loadSyncMeta,
@@ -891,7 +892,12 @@ function AppContent() {
         notify('Создайте проект, чтобы сформировать ссылку для клиента', 'error');
         return;
       }
-      const shareUrl = buildClientShareUrl(target);
+      const matchedProposal = findProposalForProject(
+        target.id,
+        target.name,
+        data.commercialProposals
+      );
+      const shareUrl = buildClientShareUrl(target, matchedProposal);
       const ok = await copyToClipboard(shareUrl);
       if (ok) {
         notify(`Ссылка для клиента скопирована (${target.name})`);
@@ -899,14 +905,18 @@ function AppContent() {
         notify('Не удалось скопировать ссылку автоматически', 'error');
       }
     },
-    [selectedProject, data.projects, notify]
+    [selectedProject, data.projects, data.commercialProposals, notify]
   );
 
   const handleExportPdf = useCallback(
-    async (target: Project | ClientSnapshot) => {
+    async (target: Project | ClientSnapshot, format: 'a4' | 'mobile' = 'a4') => {
       try {
-        await exportProjectFinancialPdf(target);
-        notify(`PDF-отчёт сформирован (${target.name})`);
+        await exportProjectFinancialPdf(target, { format });
+        notify(
+          format === 'mobile'
+            ? `Мобильный PDF-отчёт сформирован (${target.name})`
+            : `PDF-отчёт сформирован (${target.name})`
+        );
       } catch (err) {
         notify(
           err instanceof Error
@@ -1316,6 +1326,7 @@ function AppContent() {
       <>
         <ClientView
           project={clientViewProject}
+          proposals={data.commercialProposals}
           isLockedClient={true}
           syncStatus={syncStatus}
           onExportPdf={handleExportPdf}
@@ -1377,6 +1388,7 @@ function AppContent() {
       {role === 'client' ? (
         <ClientView
           project={clientViewProject}
+          proposals={data.commercialProposals}
           allProjects={data.projects}
           isLockedClient={false}
           syncStatus={syncStatus}

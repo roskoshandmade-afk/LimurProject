@@ -735,6 +735,50 @@ export interface ClientSnapshot {
     progress: number;
     delayReason: AppData['projects'][number]['workStages'][number]['delayReason'];
   }>;
+  proposal?: CommercialProposal;
+}
+
+function normalizeLookupTitle(value?: string): string {
+  return typeof value === 'string' ? value.trim().toLowerCase().replace(/\s+/g, ' ') : '';
+}
+
+export function findProposalForProject(
+  projectId: string,
+  projectName: string,
+  proposals?: CommercialProposal[] | null
+): CommercialProposal | null {
+  if (!Array.isArray(proposals) || proposals.length === 0) return null;
+  if (projectId) {
+    const byProjectId = proposals.find((p) => p && p.convertedProjectId === projectId);
+    if (byProjectId) return byProjectId;
+  }
+  const normalizedName = normalizeLookupTitle(projectName);
+  if (normalizedName) {
+    const byTitle = proposals.find(
+      (p) => p && normalizeLookupTitle(p.objectTitle) === normalizedName
+    );
+    if (byTitle) return byTitle;
+  }
+  return null;
+}
+
+export function loadStoredProposalForProject(
+  projectId: string,
+  projectName: string
+): CommercialProposal | null {
+  try {
+    if (typeof localStorage === 'undefined') return null;
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<AppData>;
+    if (!parsed || !Array.isArray(parsed.commercialProposals)) return null;
+    const sanitized = parsed.commercialProposals
+      .map((item, i) => sanitizeProposal(item, i))
+      .filter((item): item is CommercialProposal => item !== null);
+    return findProposalForProject(projectId, projectName, sanitized);
+  } catch {
+    return null;
+  }
 }
 
 function encodeBase64Utf8(str: string): string {
@@ -757,13 +801,16 @@ function decodeBase64Utf8(encoded: string): string {
   return new TextDecoder().decode(bytes);
 }
 
-export function buildClientShareUrl(project: AppData['projects'][number]): string {
+export function buildClientShareUrl(
+  project: AppData['projects'][number],
+  proposal?: CommercialProposal | null
+): string {
   const url = new URL(window.location.origin + window.location.pathname);
   url.searchParams.set('view', 'client');
   url.searchParams.set('project', project.id);
 
   // Strip all internal notes, team/salary/cost info — strictly client-visible data
-  const snapshot: ClientSnapshot = {
+  const baseSnapshot: ClientSnapshot = {
     id: project.id,
     name: project.name,
     address: project.address,
@@ -785,9 +832,21 @@ export function buildClientShareUrl(project: AppData['projects'][number]): strin
   };
 
   try {
-    const encoded = encodeBase64Utf8(JSON.stringify(snapshot));
-    if (encoded.length < 6000) {
-      url.hash = `snapshot=${encoded}`;
+    if (proposal) {
+      const snapshotWithProposal: ClientSnapshot = {
+        ...baseSnapshot,
+        proposal,
+      };
+      const encodedWithProposal = encodeBase64Utf8(JSON.stringify(snapshotWithProposal));
+      if (encodedWithProposal.length < 16000) {
+        url.hash = `snapshot=${encodedWithProposal}`;
+        return url.toString();
+      }
+    }
+
+    const encodedBase = encodeBase64Utf8(JSON.stringify(baseSnapshot));
+    if (encodedBase.length < 6000) {
+      url.hash = `snapshot=${encodedBase}`;
     }
   } catch {
     // Fallback to query params only
@@ -811,11 +870,13 @@ export function parseClientUrlParams(): {
       const encoded = window.location.hash.slice('#snapshot='.length);
       const parsed = JSON.parse(decodeBase64Utf8(encoded)) as ClientSnapshot;
       if (parsed && parsed.id && parsed.name) {
+        const sanitizedProposal = parsed.proposal ? sanitizeProposal(parsed.proposal, 0) : null;
         snapshot = {
           ...parsed,
           links: parsed.links || { proposalUrl: '', measurementUrl: '', folderUrl: '' },
           paymentStages: Array.isArray(parsed.paymentStages) ? parsed.paymentStages : [],
           workStages: Array.isArray(parsed.workStages) ? parsed.workStages : [],
+          proposal: sanitizedProposal || undefined,
         };
       }
     }

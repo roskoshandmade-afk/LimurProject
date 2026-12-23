@@ -57,6 +57,52 @@ export function formatShortDate(dateStr: string): string {
   return `${parts[2]}.${parts[1]}`;
 }
 
+export interface TaskPlanActualDates {
+  planRange: string;
+  actualRange: string;
+  planLabel: string;
+  actualLabel: string;
+  hasPlan: boolean;
+  hasActual: boolean;
+  combined: string;
+}
+
+export function formatTaskDateRange(start?: string, end?: string): string {
+  const s = typeof start === 'string' ? start.trim() : '';
+  const e = typeof end === 'string' ? end.trim() : '';
+  if (s && e) {
+    const sf = formatShortDate(s);
+    const ef = formatShortDate(e);
+    return sf === ef ? sf : `${sf}–${ef}`;
+  }
+  if (s) return formatShortDate(s);
+  if (e) return `до ${formatShortDate(e)}`;
+  return '';
+}
+
+export function formatTaskPlanActualDates(task: {
+  planStart?: string;
+  planEnd?: string;
+  actualStart?: string;
+  actualEnd?: string;
+}): TaskPlanActualDates {
+  const planRange = formatTaskDateRange(task.planStart, task.planEnd);
+  const actualRange = formatTaskDateRange(task.actualStart, task.actualEnd);
+  const hasPlan = Boolean(planRange);
+  const hasActual = Boolean(actualRange);
+  const planLabel = hasPlan ? `План: ${planRange}` : 'План: не задан';
+  const actualLabel = hasActual ? `Факт: ${actualRange}` : 'Факт: уточняется';
+  return {
+    planRange,
+    actualRange,
+    planLabel,
+    actualLabel,
+    hasPlan,
+    hasActual,
+    combined: `${planLabel} · ${actualLabel}`,
+  };
+}
+
 const MONTH_NAMES = [
   'Январь',
   'Февраль',
